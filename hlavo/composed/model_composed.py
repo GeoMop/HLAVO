@@ -68,6 +68,11 @@ def setup_models(work_dir, config_path, client):
 
     LOG.info("[SETUP] Waiting for all 1D models to finish...")
     # A failed 1D worker was already reported (and re-raised) by the 3D loop; see model_3d._receive_from_1d.
+    # The futures return only a status string. The 1D results reach the result store through the
+    # queue: every step's `Data1DTo3D.velocity` is written by `Model3D.writer` to
+    # `site_prediction/velocity` (with the 3D `pressure_head`). Anything else the 1D model keeps
+    # (KalmanFilter: `kalman_results.pkl`) is saved by its own `save_results()` into its workdir,
+    # not into the store.
     results_1d = [future.result() for future in futures_1d]
     LOG.info("[SETUP] 1D model results: %s", results_1d)
 
