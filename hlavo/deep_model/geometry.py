@@ -52,7 +52,7 @@ class Geometry:
     step:           (3,) cell size dx, dy, dz [m].
     top:            (nrow, ncol) elevation [m a.s.l.] of the model top (relief) of every column.
     material:       (nlay, nrow, ncol) int32, index into `material_names`; `NO_MATERIAL` (-1)
-                    for cells outside the model.
+                    for cells outside the model. Build from boundary and surfaces in `from_gis` and `from_surfaces` class methods.
     material_names: names of the geologic units = names of the HG raster layers, bottom-up.
     surfaces:       (n_units, nrow, ncol) elevation [m a.s.l.] of the base surface of every unit
                     at the column centres, NaN where the raster has no data.
