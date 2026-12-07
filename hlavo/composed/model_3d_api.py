@@ -147,10 +147,22 @@ ModelBuilder = Callable[[flopy.mf6.MFSimulation, list, dict], GwfSetup]
 class GridMap:
     """Bookkeeping to move data between the MF6 arrays and the 1D sites (structured grid).
 
-    shape:        (nlay, nrow, ncol) of the grid.
-    top:          (nrow, ncol) elevation of the model top [m]; pressure heads are relative to it.
-    node_user:    for each reduced MF6 node (index into X) its 0-based user node number.
-    site_columns: site_id -> indices ``row * ncol + col`` of the model columns owned by the site.
+    Two numberings are used (see "Cell numbering" in the module doc):
+    - user node   ``n = (lay * nrow + row) * ncol + col``, 0-based, all cells of the grid;
+    - column      ``c = row * ncol + col``, 0-based, index into a flattened (nrow, ncol) array;
+      the column of a user node is ``n % (nrow * ncol)``.
+
+    shape:        tuple (nlay, nrow, ncol) of ints, the size of the structured grid.
+    top:          float64 array (nrow, ncol), elevation of the model top [m] per column;
+                  the pressure heads sent to 1D are relative to it.
+    node_user:    int array (n_reduced,), n_reduced = number of active cells (IDOMAIN > 0) = size
+                  of the MF6 head array X. ``node_user[i]`` is the 0-based user node of the reduced
+                  node i, so ``full.ravel()[node_user] = X`` scatters X onto the full grid.
+                  Strictly increasing; equals ``arange(n_reduced)`` when no cell is removed.
+    site_columns: dict site_id (int) -> int array (n_site_columns,) of the columns ``c`` owned by
+                  that 1D site (from `GwfSetup.cell_owner`); every site owns at least one column.
+                  Used to average the pressure heads over the site (`site_pressure_heads`) and to
+                  spread the site's recharge over its columns (`spread_recharge`).
     """
     shape: tuple[int, int, int]
     top: np.ndarray
@@ -172,7 +184,12 @@ class GridMap:
     def full_heads(self, x_reduced: np.ndarray) -> np.ndarray:
         """Heads X (reduced nodes) scattered onto the full (nlay, nrow, ncol) grid.
 
-        Removed (IDOMAIN <= 0) and dry cells get NaN.
+        x_reduced: float64 array (n_reduced,), MF6 heads X [m] in reduced numbering, as read from
+                   MF6 memory (dry cells hold DHDRY = -1e30).
+        Returns a new float64 array `shape` = (nlay, nrow, ncol) of heads [m]; removed
+        (IDOMAIN <= 0) and dry cells are NaN.
+        Used by `Model3DAPI._pressure_heads` (input of `water_table` / `site_pressure_heads`);
+        the full grid is also what the monitoring wells (milestone 7) will sample.
         """
         full = np.full(int(np.prod(self.shape)), np.nan)
         full[self.node_user] = x_reduced
@@ -180,10 +197,12 @@ class GridMap:
         return full.reshape(self.shape)
 
     def water_table(self, heads: np.ndarray) -> np.ndarray:
-        """Head of the uppermost wet cell of every column, flattened to (nrow * ncol,).
+        """Head of the uppermost wet cell of every column: the water table of an unconfined model.
 
-        This is the water-table elevation in an unconfined model; NaN for columns without a
-        wet cell.
+        heads: float64 array (nlay, nrow, ncol), heads [m] from `full_heads`, NaN = no head
+               (removed or dry cell); layer 0 is the top layer.
+        Returns a float64 array (nrow * ncol,) indexed by column ``c = row * ncol + col``:
+        the water-table elevation [m], NaN for columns without any wet cell.
         """
         wet = np.isfinite(heads)
         first_wet = np.argmax(wet, axis=0)
@@ -192,7 +211,14 @@ class GridMap:
         return table.ravel()
 
     def site_pressure_heads(self, heads: np.ndarray) -> dict[int, float]:
-        """Pressure head (water table - model top) [m] per 1D site, mean over its columns."""
+        """Pressure head (water table - model top) [m] per 1D site, mean over its columns.
+
+        heads: float64 array (nlay, nrow, ncol), heads [m] from `full_heads`.
+        Returns dict site_id -> pressure head [m] at the model top (negative when the water
+        table lies below the top); dry columns of the site are left out of the mean.
+        ?? Reviewer (PR #44): possibly use the head of the top layer instead of the water table,
+        since both the 1D and the 3D model work with negative pressures. Open, see PLAN.md QaR.
+        """
         pressure = self.water_table(heads) - self.top.ravel()
         result = {}
         for site_id, cols in self.site_columns.items():
@@ -202,9 +228,12 @@ class GridMap:
         return result
 
     def spread_recharge(self, contributions: dict[int, float]) -> np.ndarray:
-        """Recharge [m/day] per model column, flattened to (nrow * ncol,).
+        """Recharge [m/day] per model column from the recharge of the 1D sites.
 
-        Every column gets the value of its owning 1D site; columns without a site get zero.
+        contributions: dict site_id -> recharge [m/day] (Darcy velocity at the 1D model bottom,
+                       positive downwards = into the 3D model) of every site in `site_columns`.
+        Returns a float64 array (nrow * ncol,) indexed by column ``c = row * ncol + col``: every
+        column gets the value of its owning site, columns without a site get zero.
         """
         recharge = np.zeros(self.shape[1] * self.shape[2])
         for site_id, cols in self.site_columns.items():
@@ -352,6 +381,10 @@ class Model3DAPI:
     def _set_recharge(self, recharge_columns: np.ndarray) -> None:
         """Write the recharge [m/day] per model column into MF6's recharge package.
 
+        recharge_columns: float64 array (nrow * ncol,), recharge rate [m/day] (positive = water
+                          entering the model) per column ``c = row * ncol + col``, as returned by
+                          `GridMap.spread_recharge`. Each column's value is applied to the cell
+                          that MF6's recharge entry of that column acts on.
         The solver takes, for entry i of the package, the rate RECHARGE[i] on the cell NODELIST[i]
         (MF6 `rch_cf`: right-hand side = -recharge * cell area). NBOUND entries are in use;
         NODELIST holds reduced 1-based cell numbers, mapped here to model columns. MF6 may move

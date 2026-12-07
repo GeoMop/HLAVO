@@ -1,5 +1,25 @@
 # Status summary
 
+`2026-12-04`: `94fb0c8` @ `codex/m3-modflowapi` by `otto-severyn-tul (changes prepared by Claude agent)`
+
+## Goal
+Address the review comments of jbrezmorf on PR #44 (M3, `Model3DAPI`).
+
+## Changes summary
+- Unstaged: [hlavo/composed/model_3d_api.py](/home/hlavo/workspace/hlavo/composed/model_3d_api.py) docstrings: array shapes, dtypes and meaning in `GridMap` and its methods, `_set_recharge` argument format, where `full_heads` is used. Docs only.
+- Unstaged: [hlavo/composed/model_composed.py](/home/hlavo/workspace/hlavo/composed/model_composed.py) comment: the 1D results reach `simulation.zarr` as `site_prediction/velocity` through `Model3D.writer`.
+- Unstaged: [PLAN.md](/home/hlavo/workspace/PLAN.md) AGENT log and QaR (conda env lacks `modflow6`); this entry.
+- Not merged yet: `origin/main` (`a0c3e2b`, PR #46 and docs; no conflicts, unrelated files).
+
+## Verified
+- `dev/hlavo run pytest tests/composed -vv -s -o faulthandler_timeout=60`: 6 passed (2026-12-04, docker image 0.2.0).
+- `runs/composed_3d_writer/run_simulate.sh` from a clean state (`inputs/`, `simulation.zarr`, logs deleted): exit 0, `site_prediction` 31 x 2 x 1, `velocity` and `pressure_head` all finite.
+
+## Open items
+- `GridMap.site_pressure_heads`: which pressure the 3D model passes to 1D (water table - top, or top-layer head - top); reviewer decision (QaR 2026-10-14).
+- Commit, merge `origin/main`, push, reply to the review threads.
+- CI `Tests` still fails on the known data/S3 tests; dashboard "Containerize HLAVO backend" fails on the PR.
+
 `2026-10-23`: `c8ab2b2` @ `codex/m4-geometry` by `otto-severyn-tul (changes prepared by Claude agent)`
 
 ## Goal

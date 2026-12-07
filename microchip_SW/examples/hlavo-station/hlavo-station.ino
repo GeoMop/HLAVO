@@ -89,6 +89,7 @@ void IRAM_ATTR intPeriod() { weather.intTimer(); }
 #include "pr2_data.h"
 #include "pr2_reader.h"
 
+#define USE_PR2 false
 #define PR2_POWER_PIN 7        // The pin PR2 power
 #define PR2_DATA_PIN 4         // The pin of the SDI-12 data bus
 SDI12Comm sdi12_comm(PR2_DATA_PIN, 1);  // (data_pin, verbose)
@@ -384,34 +385,38 @@ void setup() {
   CSVHandler::createFile(data_meteo_filename,
                             MeteoData::headerToCsvLine(csvLine, max_csvline_length),
                             dt, meteo_dir);
-  for(int i=0; i<n_pr2_sensors; i++){
-    char pr2_dir[20];
-    sprintf(pr2_dir, "pr2_sensor_%d", i);
-    CSVHandler::createFile(data_pr2_filenames[i],
-                              PR2Data::headerToCsvLine(csvLine, max_csvline_length),
-                              dt, pr2_dir);
-  }
 
-  // PR2
-  pinMode(PR2_POWER_PIN, OUTPUT);
-  set_power_for_pr2(true);
+  if(USE_PR2)
+  {
+    for(int i=0; i<n_pr2_sensors; i++){
+      char pr2_dir[20];
+      sprintf(pr2_dir, "pr2_sensor_%d", i);
+      CSVHandler::createFile(data_pr2_filenames[i],
+                                PR2Data::headerToCsvLine(csvLine, max_csvline_length),
+                                dt, pr2_dir);
+    }
 
-  delay(1000);
+    // PR2
+    pinMode(PR2_POWER_PIN, OUTPUT);
+    set_power_for_pr2(true);
 
-  Serial.println("Opening SDI-12 for PR2...");
-  sdi12_comm.begin();
+    delay(1000);
 
-  delay(1000);  // allow things to settle
+    Serial.println("Opening SDI-12 for PR2...");
+    sdi12_comm.begin();
 
-  uint8_t nbytes = 0;
-  for(int i=0; i<n_pr2_sensors; i++){
-    String cmd = String(pr2_addresses[i]) + "I!";
-    char* msg = sdi12_comm.requestAndReadData(cmd.c_str(), &nbytes);  // Command to get sensor info
-    if(nbytes > 0)
-      summary += " - PR2 [" + cmd + "]: " + String(msg) + "\n";
-    else
-      summary += " - PR2 [" + cmd + "]: " + "FAILED\n";
-    delay(500);
+    delay(1000);  // allow things to settle
+
+    uint8_t nbytes = 0;
+    for(int i=0; i<n_pr2_sensors; i++){
+      String cmd = String(pr2_addresses[i]) + "I!";
+      char* msg = sdi12_comm.requestAndReadData(cmd.c_str(), &nbytes);  // Command to get sensor info
+      if(nbytes > 0)
+        summary += " - PR2 [" + cmd + "]: " + String(msg) + "\n";
+      else
+        summary += " - PR2 [" + cmd + "]: " + "FAILED\n";
+      delay(500);
+    }
   }
 
   // while(1){delay(100);}
@@ -467,7 +472,7 @@ void loop() {
   
   // read values from PR2 sensors when reading not finished yet
   // and write to a file when last values received
-  if(!pr2_all_finished && timer_PR2_power.after())
+  if(USE_PR2 && !pr2_all_finished && timer_PR2_power.after())
     collect_and_write_PR2();
 
   // request reading from PR2 sensors
@@ -478,8 +483,11 @@ void loop() {
     Logger::print("L3 TICK");
     meteo_data_write();
 
-    pr2_all_finished = false;
-    set_power_for_pr2(true);
+    if(USE_PR2)
+    {
+      pr2_all_finished = false;
+      set_power_for_pr2(true);
+    }
 
     #ifdef TEST
       // TEST read data from CSV

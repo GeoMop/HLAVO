@@ -42,3 +42,27 @@ Own code in `libraries/Hlavo` mostly includes some wrapping functionality:
 - `teros31_reader.h` - wrapper for SDI12 to communicate with Teros31 sensors
 - `water_height_sensor.h` - ultra sound measurement of water height (uses analog reader and converts [V]->[mm])
 - `weather_station.h` - wrapper for weather_meters library
+
+
+
+
+===================================================
+## Troubleshooting
+
+### Find connected port:
+
+1. Plug in USB.
+2. Run in shell `sudo dmesg -w`
+3. Unplug and plug in the USB again.
+4. New output should appear, e.g.:
+```
+[ 1960.493596] usb 3-5: new full-speed USB device number 12 using xhci_hcd
+[ 1960.684810] usb 3-5: New USB device found, idVendor=1a86, idProduct=55d4, bcdDevice= 4.44
+[ 1960.684822] usb 3-5: New USB device strings: Mfr=0, Product=2, SerialNumber=3
+[ 1960.684825] usb 3-5: Product: USB Single Serial
+[ 1960.684829] usb 3-5: SerialNumber: 56E8002361
+[ 1960.755421] cdc_acm 3-5:1.0: ttyACM0: USB ACM device
+[ 1960.755487] usbcore: registered new interface driver cdc_acm
+[ 1960.755491] cdc_acm: USB Abstract Control Model driver for USB modems and ISDN adapters
+```
+5. We see `cdc_acm 3-5:1.0: ttyACM0: USB ACM device`, i.e. port `/dev/ttyACM0`
