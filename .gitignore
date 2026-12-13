@@ -3,6 +3,8 @@
 runs/composed_3D_only/model_with_mine_work
 runs/composed_3D_only/model_with_mine
 runs/composed_3D_only/geometry
+runs/composed_3D_only/model_3d
+runs/composed_3D_only/predictions.jsonl
 hlavo/deep_model/runs
 
 

@@ -1,12 +1,36 @@
-# Mock of the composed model run
+# Composed run with the GIS based 3D model
 
+Two steps: `run_build_model.sh` (GIS -> `geometry/`, needs the GIS data, see "Geometry build")
+and `run_simulate.sh` (geometry + materials -> MODFLOW 6, coupled with constant 1D models, see
+"Simulation").
 
 ## 1D model
-The section "sites" is just a mock, to provide some geographical locations of mock wells for the 3d model. In real composed model this should be read from GIS by 1d models and send to the 3d model through the queue.
+`Model1DConstantWeather`: every site returns a constant recharge (`velocity`, m/day). The
+`sites` positions (longitude, latitude) tell the 3D model which columns each site owns;
+`bottom_depth` is the depth of the 1D model bottom below the 3D model top.
 
 ## 3D model
-Defined in the "model_3d" section of the config file 
-see comments in the section.
+Defined in the `model_3d` section of the config file, see the comments there.
+
+## Simulation (`run_simulate.sh`)
+`hlavo simulate config.yaml -w <this folder>` runs the coupled loop with the `Model3DAPI`
+backend (`hlavo/composed/model_3d_api.py`, MF6 in-process). Its model builder
+`hlavo.deep_model.simulation_build:build_gwf` reads `geometry/geometry.nc` and the materials
+of `model_3d.common.model_builder_config.materials` (`hlavo/deep_model/materials.py`) and builds:
+DIS (IDOMAIN from the geometry), NPF/STO per cell from its unit, starting head
+`top + initial_head_offset`, array recharge (written by the coupling every step), drains on all
+top cells, no-flow sides and bottom. Each active column belongs to the nearest 1D site.
+
+Every day (one MF6 time step) the 1D recharge is applied to the columns of its site, MF6 solves
+the step, and each site gets back the hydrostatic pressure head at its bottom,
+`water_table - (top - bottom_depth)`, averaged over its columns.
+
+Outputs: `model_3d/` (MF6 input files, `gwf.lst`, heads/budget of the last step `gwf.hds`,
+`gwf.cbc`), `predictions.jsonl` (`site_prediction` pressure head and velocity per day and site),
+logs `hlavo_main.log`, `worker_1d_site_*.log`.
+
+Result of 2026-12-13 (5 days, recharge 3e-4 m/day at all sites): about 25 s; columns per site
+1: 4092, 2: 3867, 3: 1198; pressure heads 0.72 to 1.07 m, all finite.
 
 ## Geometry build (`run_build_model.sh`)
 `hlavo build_model config.yaml -w <this folder>` reads the QGIS project given in
@@ -16,7 +40,8 @@ see comments in the section.
   `hlavo/deep_model/geometry.py` recreates it without the GIS, e.g. on a cluster;
 - `geometry.vtm` (+ `geometry/`): VTK multiblock for ParaView (local XY coordinates), blocks
   `cells` (cell data `material`, `active`), `surface_<unit>`, `boundary`.
-Log: `build_model.log`. No material properties and no MODFLOW files yet (milestone 5).
+Log: `build_model.log`. No material properties and no MODFLOW files (those are built by
+`run_simulate.sh`).
 
 The geometry is the only step that needs the GIS. The intended workflow: build it on the
 desktop, check `geometry.vtm` in ParaView, copy `geometry/` to the cluster, and build and run
