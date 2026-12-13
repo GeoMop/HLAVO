@@ -1,6 +1,6 @@
 ## Curent goals
 
-- Continue milestones in `MILESTONES.md` (M1–M4 complete, M5 next).
+- Continue milestones in `MILESTONES.md` (M1–M5 complete, M5 on branch `codex/m5-materials`; M6 next).
 
 
 ## Current Repository State
@@ -18,6 +18,7 @@
 
 
 ## AGENT log
+- `2026-12-13`: Milestone 5 done on branch `codex/m5-materials` (commits `9612b20`..`2fc36e2`, plan and answers in QaR "M5 plan"). Step 1 D2 lens units: [geometry.py](/home/hlavo/workspace/hlavo/deep_model/geometry.py), test `tests/deep_model/test_geometry.py::test_lens_units`. Step 2 materials xarray: [materials.py](/home/hlavo/workspace/hlavo/deep_model/materials.py), test `tests/deep_model/test_materials.py`. Step 3 simulation build + D1/D3: [simulation_build.py](/home/hlavo/workspace/hlavo/deep_model/simulation_build.py), [sites_1d.py](/home/hlavo/workspace/hlavo/composed/sites_1d.py), [model_3d_api.py](/home/hlavo/workspace/hlavo/composed/model_3d_api.py), tests `tests/composed/test_model_3d_gis.py`, `tests/composed/test_model_3d_api.py`. Step 4 run: `runs/composed_3D_only/run_simulate.sh` (GIS geometry, 5 days, exit 0). Step 5 D4: old deep-model code removed. Verified in docker: `tests/composed` + `tests/deep_model` 22 passed; `tests/run` 31 passed, 7 skipped, 3 failed (pre-existing: scraper test data, well_data `KeyError: 'molar'` in zarr_fuse; same failures without the M5 changes).
 - `2026-12-13`: Four design decisions for M5 taken by the user and recorded with question, options, choice and revisit conditions in [MILESTONES.md](/home/hlavo/workspace/MILESTONES.md) section "Design decisions" (D1 pressure head to 1D, D2 `Q*_top` rasters, D3 recharge of inactive top cells, D4 old deep-model code); the QaR entries are marked as decided. Docs only.
 - `2026-12-13`: Status docs updated after the merges of PR #44 (M3, 2026-12-04) and PR #47 (M4, 2026-12-07) into `main`: [MILESTONES.md](/home/hlavo/workspace/MILESTONES.md) status block, [STATUS.md](/home/hlavo/workspace/STATUS.md) checkpoint. No code changes.
 - `2026-12-07`: Reconciled the `origin/main` merge in `PLAN.md` and `STATUS.md`. Kept the M4 geometry and PR #44 review records from both branches.
@@ -59,7 +60,8 @@
 - `2026-06-03`: Reviewed `AGENTS.md` Workflow and in-source communication split. Removed duplicated staging, `AGENT` handling, large-change planning, and Python coding-rule references from `AGENTS.md`. No unresolved Workflow inconsistency remains after the cleanup.
 
 ## AGENT Questions And Remarks
-- `2026-12-13`: **M5 plan, waiting for your answers** (branch `codex/m5-materials` from `main` `e7ee6a0`).
+- `2026-12-13`: M5 follow-ups. (1) The 3D side now needs `model_1d.sites` (lon/lat) and `model_1d.bottom_depth` whenever `Model3DAPI` is used; the Kalman configs (`runs/composed_3d_writer`, `tests/composed/test_composed_kalman_mock_config.yaml`) have no `sites`, so they cannot be combined with `Model3DAPI` yet. ?? Should the Kalman 1D model provide its site positions (from the profile store) instead of the config? (2) `hlavo/deep_model/visualize_results.py` and `hlavo/deep_model/config/*.yaml` belong to the removed `run_model.py` and do not work (kept per Q5); port the plots (heads, groundwater surface, cross-sections) to the new MF6 output (`model_3d/gwf.hds`) or remove them. (3) [doc/design.md](/home/hlavo/workspace/doc/design.md) and [doc/models.md](/home/hlavo/workspace/doc/models.md) still describe `build_modflow_grid.py` / `Model3DBackend`. (4) The real Kalman 1D model only logs `pressure_at_bottom`; it does not use it as its lower boundary condition yet. (5) Only the top layer is convertible (Q3); with 4 m layers a water table falling below layer 0 makes the column dry there. Consider all layers convertible with the Newton formulation once longer runs show it.
+- `2026-12-13` (done 2026-12-13, see AGENT log): **M5 plan** (branch `codex/m5-materials` from `main` `e7ee6a0`).
   Estimated size: about 600 new or changed lines in 6 source files and 3 test files. About
   2,000 lines of old deep-model code are removed (D4).
 

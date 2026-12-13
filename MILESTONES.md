@@ -9,8 +9,8 @@
 - Milestone 2: done (`0b6b2e4`). Test: `tests/composed/test_prediction_writer.py` (file and ZARR writer variants).
 - Milestone 3: done, merged to `main` in PR #44 (2026-12-04). `hlavo/composed/model_3d_api.py` (`Model3DAPI`), test: `tests/composed/test_model_3d_api.py` with injected geometry `tests/composed/modflow_cube.py`.
 - Milestone 4: done, merged to `main` in PR #47 (2026-12-07). `hlavo/deep_model/geometry.py` (`Geometry`), test: `tests/deep_model/test_geometry.py`; run: `runs/composed_3D_only/run_build_model.sh` -> `geometry/geometry.nc`, `geometry/geometry.vtm`.
-- Milestone 5: next (materials xarray, MODFLOW simulation built from config + `Geometry` + materials for `Model3DAPI`).
-- Milestone 6-7: open. Earlier attempts on `ot_milestones`.
+- Milestone 5: done on branch `codex/m5-materials`. `hlavo/deep_model/materials.py`, `hlavo/deep_model/simulation_build.py`; tests: `tests/deep_model/test_materials.py`, `tests/composed/test_model_3d_gis.py`; run: `runs/composed_3D_only/run_simulate.sh`. Decisions D1-D4 implemented.
+- Milestone 6: next (pumping wells). Milestone 7: open. Earlier attempts on `ot_milestones`.
 
 ## Rules
 
@@ -73,7 +73,7 @@ Decisions taken by the user, with the question and the alternatives, so that the
 if the assumptions change. Each item names the code it affects; implementation is part of the
 milestone given. The original questions stay in the `PLAN.md` QaR section (marked as decided).
 
-### D1 Pressure head passed from 3D to 1D (decided 2026-12-13, implement in M5)
+### D1 Pressure head passed from 3D to 1D (decided 2026-12-13, implemented in M5)
 - Question: which pressure head does `Model3DAPI` send to each 1D model
   (`GridMap.site_pressure_heads` in `hlavo/composed/model_3d_api.py`, `Data3DTo1D.pressure_head`)?
   The code sends `water_table - model_top` (pressure at the ground surface), while the
@@ -88,10 +88,12 @@ milestone given. The original questions stay in the `PLAN.md` QaR section (marke
   boundary condition at its own bottom depth.
 - Consequence: the 1D bottom depth `depth_1d` [m below the model top] must be available per site
   (from the 1D model config); `Data3DTo1D` docstring stays as is.
+  Implemented as the required key `model_1d.bottom_depth` (one value for all sites, Q1 of the
+  M5 plan), read into `Sites1D` (`hlavo/composed/sites_1d.py`).
 - Revisit if: the 1D lower boundary moves to the water table, or the 3D model starts computing
   unsaturated flow (e.g. UZF).
 
-### D2 Meaning of the `Q*_top` rasters (decided 2026-12-13, implement in M5)
+### D2 Meaning of the `Q*_top` rasters (decided 2026-12-13, implemented in M5)
 - Question: `Geometry._assign_material` (`hlavo/deep_model/geometry.py`) treats every HG raster as
   the base of a unit named after it, so cells above `Q6_top` get the material `Q6_top`
   (12,213 cells in the current build). The pairs `Q*_base`/`Q*_top` look like thin Quaternary
@@ -106,7 +108,7 @@ milestone given. The original questions stay in the `PLAN.md` QaR section (marke
   the material config of M5 uses these names; geometry has to be rebuilt.
 - Revisit if: the geologist confirms that the `*_top` surfaces start separate units.
 
-### D3 Recharge for columns with an inactive top cell (decided 2026-12-13, implement in M5)
+### D3 Recharge for columns with an inactive top cell (decided 2026-12-13, implemented in M5)
 - Question: `Model3DAPI._set_recharge` maps recharge entries to cells through `NODELIST`; a column
   whose top cell is removed by IDOMAIN gets no recharge in MF6.
 - Fact: the layers follow the relief, so every active column of the current geometry has all its
@@ -118,7 +120,7 @@ milestone given. The original questions stay in the `PLAN.md` QaR section (marke
 - Choice: **a)** assert and simplify.
 - Revisit if: the geometry starts removing top cells (e.g. pits, lakes, a non-terrain-following top).
 
-### D4 Removal of the old deep-model code (decided 2026-12-13, at the end of M5)
+### D4 Removal of the old deep-model code (decided 2026-12-13, done in M5)
 - Question: when to remove `hlavo/deep_model/` `build_modflow_grid.py`, `add_material_parameters.py`,
   `grid_to_paraview.py`, `model_3d_cfg.py`, `coupled_runtime.py`, `run_model.py`, `run_workflow.sh`.
   `hlavo/composed/model_3d.py` and `model_3d_api.py` still import `model_3d_cfg` / `coupled_runtime`.
