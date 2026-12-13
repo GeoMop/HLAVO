@@ -8,13 +8,11 @@ import logging
 from pathlib import Path
 
 from hlavo.composed.model_composed import run_simulation
-from hlavo.deep_model.geometry import Geometry
+from hlavo.deep_model.geometry import GEOMETRY_DIRNAME, Geometry
 from hlavo.misc.logging_utils import ensure_debug_file_handler, ensure_stdout_handler, set_hlavo_loggers
 from hlavo.tools import zf
 
 LOG = logging.getLogger(__name__)
-# Subfolder of the workdir with the geometry written by `build_model` (geometry.nc, geometry.vtm).
-GEOMETRY_DIRNAME = "geometry"
 
 
 def _resolve_workdir(config_path: Path, workdir: str | Path | None) -> Path:

@@ -44,6 +44,8 @@ LOG = logging.getLogger(__name__)
 
 JTSK_EPSG = 5514
 LONLAT_EPSG = 4326
+# Subfolder of the workdir with the geometry written by `hlavo build_model` (geometry.nc, geometry.vtm).
+GEOMETRY_DIRNAME = "geometry"
 GEOMETRY_FILE = "geometry.nc"
 VTK_FILE = "geometry.vtm"
 NO_MATERIAL = -1
