@@ -30,77 +30,37 @@ Top-level package for the hydrology modeling stack. The active top-level CLI is
 Current top-level subcommands and their call paths:
 
 - `build_model <config_file> [-w <workdir>]`
-  - CLI entry: [`hlavo/main.py`](/home/hlavo/workspace/hlavo/main.py)
-    `_run_build_model()`
-  - main implementation:
-    [`hlavo/deep_model/build_modflow_grid.py`](/home/hlavo/workspace/hlavo/deep_model/build_modflow_grid.py)
-    `build_model(config_source, workspace)`
-  - internal build chain:
-    `build_model()`
-    -> `BuildConfig.from_source()`
-    -> `build_modflow_grid()`
-    -> `write_material_model_files()`
-    -> `write_modflow_inputs()`
-  - purpose: read GIS/config inputs, derive grid geometry and materials, then
-    write MODFLOW input files into the resolved model workspace
+  - CLI entry: [`hlavo/main.py`](/home/hlavo/workspace/hlavo/main.py) `_run_build_model()`
+  - call chain: `Geometry.from_gis(config)`
+    ([`hlavo/deep_model/geometry.py`](/home/hlavo/workspace/hlavo/deep_model/geometry.py),
+    reads the QGIS project through `qgis_reader.py`) -> `save()` and `write_vtk()`
+  - purpose: GIS -> `<workdir>/geometry/geometry.nc` (+ `geometry.vtm` for ParaView); the only
+    step that needs the GIS data. No materials and no MODFLOW files.
 
 - `simulate <config_file> [-w <workdir>]`
-  - CLI entry: [`hlavo/main.py`](/home/hlavo/workspace/hlavo/main.py)
-    `_run_simulate()`
-  - main implementation:
-    [`hlavo/composed/composed_model_mock.py`](/home/hlavo/workspace/hlavo/composed/composed_model_mock.py)
-    `run_simulation(work_dir, config_path)`
-  - internal runtime chain:
-    `run_simulation()`
-    -> `setup_models()`
-    -> `Model3DConfig.from_source()`
-    -> `_parse_locations()`
-    -> Dask worker submission through `model1d_worker_entry()`
-    -> `Model3D.run_loop()`
-    -> `Model3DBackend.model_step()`
-  - current behavior: starts a local Dask cluster, runs one mock/selected 1D
-    worker per configured site, exchanges `Data3DTo1D` / `Data1DTo3D` messages,
-    and advances the copied MODFLOW workspace step-by-step
+  - CLI entry: [`hlavo/main.py`](/home/hlavo/workspace/hlavo/main.py) `_run_simulate()`
+  - call chain: `run_simulation()`
+    ([`hlavo/composed/model_composed.py`](/home/hlavo/workspace/hlavo/composed/model_composed.py))
+    -> `setup_models()` -> Dask workers `model1d_worker_entry()` (one per 1D site)
+    -> `Model3D.run_loop()` ([`hlavo/composed/model_3d.py`](/home/hlavo/workspace/hlavo/composed/model_3d.py))
+    -> backend `model_step()`
+  - 3D backends: `Model3DBackendMock`, `Model3DDelay` (mocks) and `Model3DAPI`
+    ([`hlavo/composed/model_3d_api.py`](/home/hlavo/workspace/hlavo/composed/model_3d_api.py)):
+    MODFLOW 6 in-process through the MODFLOW API. Its model builder for the real model is
+    `hlavo.deep_model.simulation_build:build_gwf` (geometry from `build_model` + materials
+    from the config).
 
 ## Deep model notes
 
-The top-level CLI currently exposes only the combined `build_model` workflow.
-Within [`hlavo/deep_model`](/home/hlavo/workspace/hlavo/deep_model) the
-standalone scripts still exist and are useful for direct iteration:
+[`hlavo/deep_model`](/home/hlavo/workspace/hlavo/deep_model):
 
-- `build_modflow_grid.py` - geometry export plus MODFLOW input writing
-- `add_material_parameters.py` - material and unsaturated parameter arrays
-- `run_model.py` - run an already prepared MODFLOW model and export plan-view /
-  ParaView outputs
-- `visualize_results.py` - postprocess an existing MODFLOW run into plots and
-  ParaView datasets
+- `qgis_reader.py` - reads the boundary polygon and HG rasters from the QGIS project
+- `geometry.py` - `Geometry`: grid, terrain-following layers, geologic units; netCDF + VTK output
+- `materials.py` - material parameters per unit as an xarray (`lo`, `init`, `hi` bounds)
+- `simulation_build.py` - MF6 groundwater-flow model for `Model3DAPI`
+- `visualize_results.py` - former postprocessing of the removed standalone `run_model.py`;
+  not working without it (kept for the plots, to be ported)
 
-Current fixed workspace artifacts used by the deep-model code:
-
-- model workspace directory default:
-  `workdir/model_with_mine` unless overridden by config/workdir resolution
-- build outputs:
-  `grid_materials.npz`, `material_parameters.npz`
-- ParaView outputs:
-  `uhelna_results.vtu`, `uhelna_materials.vtr`
-- plot directory:
-  `plots/`
-- plan-view plot outputs from `run_model.py`:
-  `grid_active_mask.pdf`, `idomain_top.pdf`, `head_groundplan.pdf`,
-  `groundwater_surface.pdf`, `velocity_groundplan.pdf`,
-  `materials_x_section.pdf`, `materials_y_section.pdf`
-- additional temporal/material-class plots from `visualize_results.py`:
-  `material_class_x_section.png`, `material_class_y_section.png`, plus
-  config-driven groundwater change / hydrograph / time-section plot names
-
-## Coupling notes
-
-- The current top-level `simulate` path is implemented in
-  `composed/composed_model_mock.py`; it is still a development integration layer
-  and keeps a mock 1D model implementation by default.
-- If `model_1d.class_name` is configured, the worker side resolves the class by
-  name via `hlavo.misc.class_resolve.resolve_named_class()`.
-- The 3D side uses
-  [`hlavo/deep_model/coupled_runtime.py`](/home/hlavo/workspace/hlavo/deep_model/coupled_runtime.py)
-  to copy the prepared MODFLOW workspace, rewrite recharge and TDIS files per
-  step, run `mf6`, sanitize heads, and feed averaged heads back to 1D workers.
+The standalone scripts (`build_modflow_grid.py`, `add_material_parameters.py`, `run_model.py`,
+`coupled_runtime.py`, ...) were removed in milestone 5 (decision D4 in `MILESTONES.md`).
+See `runs/composed_3D_only/README.md` for the complete build and simulate workflow.

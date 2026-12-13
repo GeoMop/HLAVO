@@ -3,8 +3,8 @@
 This module is the `Model3DAPI` backend of `Model3D` (see `hlavo/composed/model_3d.py`).
 It builds a MODFLOW 6 simulation once, loads the MODFLOW 6 shared library into the Python
 process and advances the simulation one time step per coupling step, exchanging data with
-the 1D surface models between the steps. The older `deep_model.coupled_runtime.Model3DBackend`
-instead rewrites the input files and starts the `mf6` executable anew for every step.
+the 1D surface models between the steps. The former backend `Model3DBackend` (removed in
+milestone 5) instead rewrote the input files and started the `mf6` executable for every step.
 
 
 Background: the MODFLOW 6 API

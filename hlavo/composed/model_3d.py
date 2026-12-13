@@ -14,8 +14,6 @@ from dask.distributed import Queue
 
 from hlavo.composed.data_1d_to_3d import Data1DTo3D
 from hlavo.composed.data_3d_to_1d import Data3DTo1D
-import hlavo.deep_model.model_3d_cfg as cfg3d
-from hlavo.deep_model.coupled_runtime import Model3DBackend
 from hlavo.composed.model_3d_api import Model3DAPI
 from hlavo.composed.prediction_writer import prediction_writer_from_config
 from hlavo.misc.class_resolve import resolve_named_class
@@ -137,7 +135,7 @@ class Model3D:
             backend_class_name = str(common_cfg["backend_class_name"])
         backend_class = resolve_named_class(
             backend_class_name,
-            (Model3DBackendMock, Model3DDelay, Model3DAPI, Model3DBackend),
+            (Model3DBackendMock, Model3DDelay, Model3DAPI),
         )
         self.backend = backend_class(composed, model_3d_cfg=common_cfg, locations_1d=locations_1d,
                                      model_1d_cfg=model_1d_cfg)
