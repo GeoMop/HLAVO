@@ -18,9 +18,15 @@ column and every layer has the thickness dz, so botm[k] = top - (k + 1) * dz. Th
 layers covers the elevation range of all raster surfaces.
 
 Geologic units (materials): the HG rasters are the base surfaces of the units. Ordered bottom-up,
-unit i fills a column from its base surface i up to the base surface of the next unit that lies
-higher in that column; the lowest unit also fills the column down to the model bottom. Cells
-outside the boundary polygon have the material index -1.
+the unit of surface i fills a column from that surface up to the next surface that lies higher in
+that column; the lowest unit also fills the column down to the model bottom. Cells outside the
+boundary polygon have the material index -1.
+
+Lenses (decision D2 in MILESTONES.md): a pair of surfaces `<X>_base`, `<X>_top` (the top later in
+the bottom-up order) bounds one lens unit named `<X>`. The `<X>_top` surface starts no unit of its
+own: above it the column continues with the unit it had below `<X>_base`. Other surfaces keep their
+raster name as the unit name. So the units (`material_names`) are fewer than the surfaces
+(`surface_names`).
 """
 from __future__ import annotations
 
@@ -52,10 +58,11 @@ class Geometry:
     step:           (3,) cell size dx, dy, dz [m].
     top:            (nrow, ncol) elevation [m a.s.l.] of the model top (relief) of every column.
     material:       (nlay, nrow, ncol) int32, index into `material_names`; `NO_MATERIAL` (-1)
-                    for cells outside the model. Build from boundary and surfaces in `from_gis` and `from_surfaces` class methods.
-    material_names: names of the geologic units = names of the HG raster layers, bottom-up.
-    surfaces:       (n_units, nrow, ncol) elevation [m a.s.l.] of the base surface of every unit
-                    at the column centres, NaN where the raster has no data.
+                    for cells outside the model. Built from boundary and surfaces in `from_gis` and
+                    `from_surfaces` class methods.
+    surface_names:  names of the HG raster layers, bottom-up.
+    surfaces:       (n_surfaces, nrow, ncol) elevation [m a.s.l.] of every raster surface at the
+                    column centres, NaN where the raster has no data.
     boundary:       (n_points, 2) local XY [m] of the boundary polygon ring.
     """
 
@@ -64,15 +71,15 @@ class Geometry:
     step: np.ndarray
     top: np.ndarray
     material: np.ndarray
-    material_names: tuple[str, ...]
+    surface_names: tuple[str, ...]
     surfaces: np.ndarray
     boundary: np.ndarray
 
     def __attrs_post_init__(self) -> None:
         nlay, nrow, ncol = self.material.shape
         assert self.top.shape == (nrow, ncol), f"top shape {self.top.shape} != {(nrow, ncol)}"
-        assert self.surfaces.shape == (len(self.material_names), nrow, ncol), (
-            f"surfaces shape {self.surfaces.shape} != {(len(self.material_names), nrow, ncol)}"
+        assert self.surfaces.shape == (len(self.surface_names), nrow, ncol), (
+            f"surfaces shape {self.surfaces.shape} != {(len(self.surface_names), nrow, ncol)}"
         )
         assert self.jtsk_origin.shape == (2,) and self.xy_min.shape == (2,) and self.step.shape == (3,)
         assert self.material.max() < len(self.material_names), "material index out of material_names"
@@ -95,7 +102,7 @@ class Geometry:
             boundary=inputs.boundary.coords_local,
             active_columns=active_mask_from_boundary(inputs.boundary, grid),
             surfaces=np.stack([np.ma.filled(raster_to_full_grid(r, grid), np.nan) for r in rasters_bottom_up]),
-            material_names=tuple(r.name for r in rasters_bottom_up),
+            surface_names=tuple(r.name for r in rasters_bottom_up),
         )
         assert geometry.material.shape[0] == int(grid.el_dims[2]), "Layer count differs from the GIS grid"
         LOG.info("Geometry from %s: shape %s, %d units", config_source, geometry.shape, len(geometry.material_names))
@@ -110,13 +117,13 @@ class Geometry:
         boundary: np.ndarray,
         active_columns: np.ndarray,
         surfaces: np.ndarray,
-        material_names: tuple[str, ...],
+        surface_names: tuple[str, ...],
     ) -> "Geometry":
         """Build the geometry from unit base surfaces given on the grid columns (no GIS needed).
 
         active_columns: (nrow, ncol) bool, columns inside the boundary polygon.
-        surfaces:       (n_units, nrow, ncol) base surfaces bottom-up, NaN = no data; the last one
-                        is the relief, it gives `top` (NaN filled by the grid top elevation).
+        surfaces:       (n_surfaces, nrow, ncol) raster surfaces bottom-up, NaN = no data; the last
+                        one is the relief, it gives `top` (NaN filled by the grid top elevation).
         Other arguments as the attributes of `Geometry`.
         """
         dz = float(step[2])
@@ -130,13 +137,19 @@ class Geometry:
             xy_min=np.asarray(xy_min, dtype=float),
             step=np.asarray(step, dtype=float),
             top=top,
-            material=_assign_material(top, dz, nlay, np.asarray(active_columns, dtype=bool), surfaces),
-            material_names=tuple(str(name) for name in material_names),
+            material=_assign_material(top, dz, nlay, np.asarray(active_columns, dtype=bool), surfaces,
+                                      tuple(str(name) for name in surface_names)),
+            surface_names=tuple(str(name) for name in surface_names),
             surfaces=np.asarray(surfaces, dtype=float),
             boundary=np.asarray(boundary, dtype=float),
         )
 
     # ---- grid ------------------------------------------------------------------------------
+    @property
+    def material_names(self) -> tuple[str, ...]:
+        """Names of the geologic units (index of `material`), bottom-up, see the module doc."""
+        return _surface_units(self.surface_names)[0]
+
     @property
     def shape(self) -> tuple[int, int, int]:
         """(nlay, nrow, ncol)"""
@@ -193,13 +206,16 @@ class Geometry:
                 "top": (("row", "col"), self.top, {"description": "model top (relief) [m a.s.l.]"}),
                 "material": (("layer", "row", "col"), self.material.astype(np.int32),
                              {"description": "index of the geologic unit, -1 outside the model"}),
-                "surface": (("unit", "row", "col"), self.surfaces,
-                            {"description": "base surface of the unit [m a.s.l.], NaN = no data"}),
+                "surface": (("surface_name", "row", "col"), self.surfaces,
+                            {"description": "HG raster surface [m a.s.l.], NaN = no data"}),
                 "boundary": (("boundary_point", "xy"), self.boundary,
                              {"description": "boundary polygon ring, local XY [m]"}),
             },
             coords={
-                "unit": ("unit", list(self.material_names), {"description": "geologic units, bottom-up"}),
+                "surface_name": ("surface_name", list(self.surface_names),
+                                 {"description": "HG raster layers, bottom-up"}),
+                "unit": ("unit", list(self.material_names),
+                         {"description": "geologic units (index of `material`), bottom-up"}),
                 "x": ("col", self.x_centers, {"description": "local x of the column centre [m]"}),
                 "y": ("row", self.y_centers, {"description": "local y of the row centre [m]"}),
             },
@@ -226,7 +242,7 @@ class Geometry:
             step=np.array([attrs_["dx"], attrs_["dy"], attrs_["dz"]], dtype=float),
             top=ds["top"].values.astype(float),
             material=ds["material"].values.astype(np.int32),
-            material_names=tuple(str(name) for name in ds["unit"].values),
+            surface_names=tuple(str(name) for name in ds["surface_name"].values),
             surfaces=ds["surface"].values.astype(float),
             boundary=ds["boundary"].values.astype(float),
         )
@@ -277,7 +293,7 @@ class Geometry:
         blocks = pv.MultiBlock()
         blocks["cells"] = cells
         xc, yc = np.meshgrid(self.x_centers, self.y_centers)
-        for name, surface in zip(self.material_names, self.surfaces):
+        for name, surface in zip(self.surface_names, self.surfaces):
             blocks[f"surface_{name}"] = pv.StructuredGrid(xc, yc, surface)
         ring = np.column_stack([self.boundary, np.full(len(self.boundary), np.nanmax(self.top))])
         blocks["boundary"] = pv.lines_from_points(ring)
@@ -290,25 +306,64 @@ class Geometry:
         return path
 
 
+LENS_BASE = "_base"
+LENS_TOP = "_top"
+
+
+def _surface_units(surface_names: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[int, ...], dict[int, int]]:
+    """Units of the bottom-up surfaces, see "Lenses" in the module doc.
+
+    Returns
+    - unit names, bottom-up;
+    - for every surface the index of the unit it starts, -1 for a lens top;
+    - dict: surface index of a lens top -> surface index of its lens base.
+    """
+    index = {name: i for i, name in enumerate(surface_names)}
+    assert len(index) == len(surface_names), f"Duplicate surface names: {surface_names}"
+    lens_top_of = {}  # lens top -> lens base, surface indices
+    for i, name in enumerate(surface_names):
+        if name.endswith(LENS_TOP):
+            base = index.get(name[: -len(LENS_TOP)] + LENS_BASE)
+            if base is not None:
+                assert base < i, f"Lens base of {name} must lie below it (bottom-up order)"
+                lens_top_of[i] = base
+    lens_bases = set(lens_top_of.values())
+    names, surface_unit = [], []
+    for i, name in enumerate(surface_names):
+        if i in lens_top_of:
+            surface_unit.append(-1)
+            continue
+        surface_unit.append(len(names))
+        names.append(name[: -len(LENS_BASE)] if i in lens_bases else name)
+    assert len(set(names)) == len(names), f"Duplicate unit names {names} from surfaces {surface_names}"
+    return tuple(names), tuple(surface_unit), lens_top_of
+
+
 def _assign_material(top: np.ndarray, dz: float, nlay: int, active_columns: np.ndarray,
-                     surfaces: np.ndarray) -> np.ndarray:
+                     surfaces: np.ndarray, surface_names: tuple[str, ...]) -> np.ndarray:
     """Geologic unit index of every cell (nlay, nrow, ncol), see the module doc.
 
-    Bottom-up over the unit base surfaces: the cells of a column between the last valid surface
-    below and the current surface get the unit of the last surface (the lowest unit also the
-    cells below its base). A surface is valid in a column if it has data there and lies above
-    the last valid surface.
+    Bottom-up over the surfaces: the cells of a column between the last valid surface below and
+    the current surface get the unit started by the last surface (the lowest unit also the cells
+    below it). A surface is valid in a column if it has data there and lies above the last valid
+    surface. A valid lens top restores the unit the column had just below its lens base.
     """
+    _, surface_unit, lens_top_of = _surface_units(surface_names)
     z_center = top[None, :, :] - dz * (np.arange(nlay)[:, None, None] + 0.5)
     material = np.full(z_center.shape, NO_MATERIAL, dtype=np.int32)
     last_top = top - dz * nlay
     last_id = np.where(active_columns, 0, NO_MATERIAL)
-    for i_unit, surface in enumerate(surfaces):
+    below_lens = {}  # lens base surface index -> (nrow, ncol) unit just below that base
+    lens_bases = set(lens_top_of.values())
+    for i, surface in enumerate(surfaces):
         valid = active_columns & (surface > last_top)  # NaN (no data) compares False
         in_unit = (z_center >= last_top) & (z_center < surface) & valid
         material = np.where(in_unit, last_id, material)
         last_top = np.where(valid, surface, last_top)
-        last_id = np.where(valid, i_unit, last_id)
+        if i in lens_bases:
+            below_lens[i] = last_id
+        next_id = below_lens[lens_top_of[i]] if i in lens_top_of else surface_unit[i]
+        last_id = np.where(valid, next_id, last_id)
     return material.astype(np.int32)
 
 

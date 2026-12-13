@@ -78,11 +78,15 @@ reads the GIS) -> `Geometry.from_surfaces` (grid layers and materials, no GIS) -
    - a surface is valid in a column only if it has data there and lies above the previous valid
      surface. A missing (NaN) or lower surface is skipped, so the unit below continues upwards.
    - The relief closes the column, so the relief "unit" never gets any cells.
+   - Lenses (decision D2 in `MILESTONES.md`): a pair `<X>_base` / `<X>_top` bounds one lens
+     unit `<X>`. `<X>_top` starts no unit: above it, the column continues with the unit it had
+     below `<X>_base`. E.g. `Q_base`, then `Q6_base` .. `Q6_top` is `Q6`, then `Q_base` again.
    `material` holds the index into the list of unit names (bottom-up), -1 outside the model.
 8. **Output.** `save` writes `geometry.nc` (netCDF 3, xarray, scipy engine):
-   - variables `top` (row, col), `material` (layer, row, col), `surface` (unit, row, col),
-     `boundary` (boundary_point, xy);
-   - coordinates `unit` (unit names, bottom-up), `x` (col) and `y` (row) of the column centres;
+   - variables `top` (row, col), `material` (layer, row, col), `surface` (surface_name, row,
+     col), `boundary` (boundary_point, xy);
+   - coordinates `surface_name` (raster names, bottom-up), `unit` (unit names = index of
+     `material`, bottom-up), `x` (col) and `y` (row) of the column centres;
    - attributes: `jtsk_origin_x`/`_y`, `x_min`/`y_min` (south-west grid corner), `dx`, `dy`,
      `dz`.
 
@@ -90,10 +94,10 @@ reads the GIS) -> `Geometry.from_surfaces` (grid layers and materials, no GIS) -
    - `cells`: a structured grid with the cell data `material` and `active`. The cell nodes take
      the mean top of the neighbouring columns, so the grid looks smooth in ParaView. This is for
      display only: in the model, each column has a single top elevation.
-   - `surface_<unit>`: the surfaces at the column centres.
+   - `surface_<raster>`: the surfaces at the column centres.
    - `boundary`: the polygon, drawn at the highest model top.
 
-### Current result (build of 2026-12-07)
+### Current result (build of 2026-12-13)
 - Origin S-JTSK (-700000, -961000); grid corner local (-200, -2920) m.
 - Shape (nlay, nrow, ncol) = (97, 124, 137). 9157 of 16988 columns are active, 888229 of
   1647836 cells.
@@ -101,13 +105,12 @@ reads the GIS) -> `Geometry.from_surfaces` (grid layers and materials, no GIS) -
   343.9 m a.s.l.
 - 19 rasters, bottom-up: `Pw-merged`, `TCb1-merged`, `TMw-merged`, `TCb2-merged`, `TNw-merged`,
   `TCb3-merged`, `TNg-merged`, `Q_base`, `Q6_base`, `Q6_top`, `Q5_base`, `Q5_top`, `Q3_base`,
-  `Q3_top`, `Q2_base`, `Q2_top`, `Q1_base`, `Q1_top`, `relief`. `Pw-merged` fills most cells
-  (576134); some Quaternary units get only tens of cells (`Q5_base` 33, `Q5_top` 81).
+  `Q3_top`, `Q2_base`, `Q2_top`, `Q1_base`, `Q1_top`, `relief`.
+- 14 units: the 7 Tertiary ones, `Q_base`, the lenses `Q6`, `Q5`, `Q3`, `Q2`, `Q1`, and `relief`
+  (no cells). `Pw-merged` fills most cells (576137), `Q_base` 31374; the lenses get only tens to
+  thousands of cells (`Q5` 33, `Q1` 2700).
 
 ### Open points
-- ?? The `Q*_top` rasters are treated as unit bases like all others, so the cells above e.g.
-  `Q6_top` get the material `Q6_top`. If `Q*_base` / `Q*_top` delimit one Quaternary body,
-  the cells above `Q*_top` should belong to the unit above instead (QaR in `PLAN.md`).
 - The "Otto TODO" comment in `qgis_reader.py` (`_read_rasters_xml`) says that the polygon
   clipping is not applied. It is applied now (`_mask_raster_full`).
 
