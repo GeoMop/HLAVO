@@ -1,5 +1,26 @@
 # Status summary
 
+`2026-12-13`: `e7ee6a0` @ `main` by `otto-severyn-tul (changes prepared by Claude agent)`
+
+## Goal
+Checkpoint after M3 and M4 were merged into `main`; refresh the milestone status.
+
+## Changes summary
+- Committed (by jbrezmorf): PR #44 (M3, `Model3DAPI`) merged 2026-12-04; PR #47 (M4, `Geometry`) merged 2026-12-07 (`e7ee6a0`), with `076fe56` (`Geometry.material` docstring) and `f03a519` (`.gitignore` no longer ignores `hlavo/deep_model/GIS`, which is DVC-tracked).
+- Unstaged: [MILESTONES.md](/home/hlavo/workspace/MILESTONES.md) status block (M3, M4 merged; M5 next) and new section "Design decisions", [PLAN.md](/home/hlavo/workspace/PLAN.md) AGENT log, this entry.
+- Local checkout switched from `codex/m4-geometry` to `main`, fast-forwarded to `origin/main`.
+
+## Verified
+- `gh` review of PR #44 / #47: no new review comments after the merges; no issue activity since 2026-12-03.
+- CI `Tests` on `main`: 18 passed, 8 skipped, 5 failed, 1 error; only the known tests without data files or S3 credentials fail. `test_model_3d_api` passes, `test_geometry` 4 passed / 1 skipped.
+- No tests run locally for this checkpoint (docs only).
+
+## Open items
+- Decisions for M5 taken 2026-12-13, recorded in [MILESTONES.md](/home/hlavo/workspace/MILESTONES.md) "Design decisions" D1-D4; not implemented yet (code still sends `water_table - top`, `Q*_top` units, NODELIST recharge mapping, old deep-model code present).
+- PR #44 review threads were never answered (drafted replies not posted).
+- Nit in `076fe56`: "Build from ..." should read "Built from ..." in `Geometry.material` docstring.
+- Next: Milestone 5 (materials xarray, simulation build for `Model3DAPI`).
+
 `2026-12-04`: `94fb0c8` @ `codex/m3-modflowapi` by `otto-severyn-tul (changes prepared by Claude agent)`
 
 ## Goal
