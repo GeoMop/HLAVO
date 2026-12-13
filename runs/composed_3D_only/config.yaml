@@ -30,6 +30,11 @@ model_3d:
       # Demo values, not calibrated.
       materials:
         all:
+          # AGENT: document each parameter here (a demo file)
+          # Comment quantity name and unit according to modflow6 documentation.
+          # Put parameters that does not apply to volumetric materials out of the all section
+          # logic should be that what is in all is applied to all materials as common/default value
+          # Resolved: each parameter documented below with unit and MF6 quantity; non-material keys moved out (M5 Q4); `all` gives the defaults, unit sections override.
           # Horizontal saturated hydraulic conductivity [m/s] (MF6 NPF K, converted to m/day).
           horizontal_conductivity: [1.0e-08, 1.0e-06, 1.0e-04]
           # Vertical saturated hydraulic conductivity [m/s] (MF6 NPF K33, converted to m/day).
