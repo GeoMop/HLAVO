@@ -1,19 +1,19 @@
 # Status summary
 
-`2026-12-13`: `78b9709` @ `codex/m5-materials` by `otto-severyn-tul (changes prepared by Claude agent)`
+`2026-12-14`: `9d505d8` @ `codex/m5-materials` by `otto-severyn-tul (changes prepared by Claude agent)`
 
 ## Goal
 Fix the pre-existing CI `Tests` failures (missing DVC data, missing S3 credentials) on the PR #48 branch.
 
 ## Changes summary
-- Unstaged (not committed): [tests/conftest.py](/home/hlavo/workspace/tests/conftest.py) mock stores extended; [test_model_1d.py](/home/hlavo/workspace/tests/model_1d/test_model_1d.py) uses them; [test_well_data.py](/home/hlavo/workspace/tests/ingress/well_data/test_well_data.py) local store via `ZF_STORE_URL` + DVC skip; [wells_schema.yaml](/home/hlavo/workspace/hlavo/ingress/well_data/wells_schema.yaml) month step fixed; [test_qgis_reader.py](/home/hlavo/workspace/tests/deep_model/test_qgis_reader.py) and [test_process_one_meteo_raw.py](/home/hlavo/workspace/tests/ingress/scrapper/test_process_one_meteo_raw.py) skip without their data; PLAN.md, this entry.
+- Committed `9d505d8`, pushed (PR #48): [tests/conftest.py](/home/hlavo/workspace/tests/conftest.py) mock stores extended; [test_model_1d.py](/home/hlavo/workspace/tests/model_1d/test_model_1d.py) uses them; [test_well_data.py](/home/hlavo/workspace/tests/ingress/well_data/test_well_data.py) local store via `ZF_STORE_URL` + DVC skip; [wells_schema.yaml](/home/hlavo/workspace/hlavo/ingress/well_data/wells_schema.yaml) month step fixed; [test_qgis_reader.py](/home/hlavo/workspace/tests/deep_model/test_qgis_reader.py) and [test_process_one_meteo_raw.py](/home/hlavo/workspace/tests/ingress/scrapper/test_process_one_meteo_raw.py) skip without their data; PLAN.md, this entry.
 - Before the fix, well-data tests run with local secrets wrote to `s3://hlavo-release/wells.zarr` (schema overrides the `STORE_URL` kwarg).
 
 ## Verified
 - `dev/hlavo run bash tests/run`: 33 passed, 8 skipped, 0 failed (local, DVC data and `.secrets_env` present).
 
 ## Open items
-- Not committed/pushed; CI (no DVC, no secrets) not yet run on the changes.
+- CI (no DVC, no secrets) result on `9d505d8` to be checked.
 - `test_well_data.py` `__main__` block calls the tests without fixtures (was already broken).
 - Release store `s3://hlavo-release/wells.zarr` may have been overwritten by earlier local test runs; check its content.
 
