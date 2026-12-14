@@ -66,12 +66,18 @@ def _test_meteo_dataset():
     )
 
 
-def build_model():
+def build_model(schema_files: dict | None = None):
     """
     Shared factory usable by pytest fixtures AND __main__.
+
+    schema_files: optional replacement of the config `model_1d.schema_files` (profiles, surface).
+    The pytest fixture uses the local mock stores (tests/conftest.py), so the test runs without
+    S3 credentials (CI). __main__ keeps the release S3 stores from the config.
     """
     load_dotenv()   # load zarr secrets
     cfg, cfg_path = load_config(script_dir / "composed_config.yaml")
+    if schema_files is not None:
+        cfg['model_1d']['schema_files'] = {key: str(path) for key, path in schema_files.items()}
     workdir = script_dir / "sandbox"
 
     parflow_dir = os.environ.get('PARFLOW_DIR', None)
@@ -95,8 +101,8 @@ def build_model():
 # Pytest fixtures
 # ---------------------------------------------------------------------------
 @pytest.fixture
-def model(monkeypatch):
-    return build_model()
+def model(local_mock_profile_surface_store):
+    return build_model(schema_files=local_mock_profile_surface_store)
 
 
 # ---------------------------------------------------------------------------

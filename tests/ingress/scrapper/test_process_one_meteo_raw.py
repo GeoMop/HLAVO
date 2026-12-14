@@ -9,7 +9,13 @@ from ingress_server import app_config, worker
 import pytest
 
 workdir = Path(__file__).parent / "workdir"
+# Raw meteo data are local only (.gitignore), not available in CI.
+RAW_DATA_DIR = Path(__file__).parent / "test_meteo_raw_data"
 
+
+@pytest.mark.skipif(
+    not RAW_DATA_DIR.exists(), reason=f"Local raw meteo data not available: {RAW_DATA_DIR}"
+)
 def test_process_one_on_meteo_raw_data(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -19,7 +25,7 @@ def test_process_one_on_meteo_raw_data(
 
     repo_root = Path(__file__).resolve().parents[3]
     config_path = repo_root / "hlavo" / "ingress" / "scrapper" / "endpoints_config.yaml"
-    data_dir = repo_root / "tests" / "ingress" / "scrapper" / "test_meteo_raw_data"
+    data_dir = RAW_DATA_DIR
 
     # Ensure the test-only extractor module can be resolved.
     # JB: Want to test importing the extractor by ingress_server

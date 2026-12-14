@@ -34,7 +34,9 @@ def local_mock_profile_surface_store(tmp_path):
         dtype="datetime64[ns]",
     )
     site_id = np.array([1], dtype=np.int32)
-    depth_level = np.array([0], dtype=np.int32)
+    # Several sensors like the real profiles: Model1D squeezes `sensor_depth`, a single
+    # depth would become a scalar.
+    depth_level = np.arange(3, dtype=np.int32)
 
     profiles = xr.Dataset(
         data_vars={
@@ -42,7 +44,12 @@ def local_mock_profile_surface_store(tmp_path):
                 ("date_time", "site_id", "depth_level"),
                 np.full((date_time.size, site_id.size, depth_level.size), 0.2),
             ),
-            "sensor_depth": (("depth_level",), np.array([0.1], dtype=float)),
+            "sensor_depth": (("depth_level",), np.array([0.1, 0.3, 0.6], dtype=float)),
+            # Kalman applies the update only for status 10..19 (valid measurement).
+            "site_status": (
+                ("date_time", "site_id"),
+                np.full((date_time.size, site_id.size), 10, dtype=np.int32),
+            ),
             "longitude": (
                 ("date_time", "site_id"),
                 np.tile(np.array([[14.88]], dtype=float), (date_time.size, 1)),
@@ -66,6 +73,21 @@ def local_mock_profile_surface_store(tmp_path):
         data_vars={
             "precipitation": (("date_time", "site_id"), np.zeros((date_time.size, site_id.size))),
             "temperature": (("date_time", "site_id"), np.full((date_time.size, site_id.size), 273.15)),
+            # ParFlow/CLM forcing (chmi_stations_schema.yaml, Uhelna/parflow/version_01):
+            # constant, plausible early-spring values.
+            **{
+                name: (("date_time", "site_id"), np.full((date_time.size, site_id.size), value))
+                for name, value in {
+                    "APCP": 0.0,        # mm/s
+                    "Temp": 278.15,     # K
+                    "UGRD": 1.0,        # m/s
+                    "VGRD": 0.0,        # m/s
+                    "Press": 98000.0,   # Pa
+                    "SPFH": 0.005,      # kg/kg
+                    "DSWR": 100.0,      # W/m2
+                    "DLWR": 300.0,      # W/m2
+                }.items()
+            },
         },
         coords={
             "date_time": date_time,
