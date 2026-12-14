@@ -176,7 +176,9 @@ Uhelna:
                 #merge: # configuration of merging existing and new coordinates and transfer (interpolation) of the data arrays
                 #allow_inserts: False  # This is currently only supported and default value.
                 #sorted: None  # Automatic, sort coord by itself for non-composed coordinates.
-                step_limits: [1, 1, "M"]
+                # Monthly draws. zarr_fuse has no month unit ("M" is parsed by pint as molar),
+                # so the step is limited by calendar month lengths in days.
+                step_limits: [28, 31, "D"]
                 # None - no limits add all new coordinates out of existing range.
                 # scalar - regular grid with this step size (use units to convert string values
                 # [min, max] - regular grid with this step size (TODO)

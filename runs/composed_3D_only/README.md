@@ -1,12 +1,36 @@
-# Mock of the composed model run
+# Composed run with the GIS based 3D model
 
+Two steps: `run_build_model.sh` (GIS -> `geometry/`, needs the GIS data, see "Geometry build")
+and `run_simulate.sh` (geometry + materials -> MODFLOW 6, coupled with constant 1D models, see
+"Simulation").
 
 ## 1D model
-The section "sites" is just a mock, to provide some geographical locations of mock wells for the 3d model. In real composed model this should be read from GIS by 1d models and send to the 3d model through the queue.
+`Model1DConstantWeather`: every site returns a constant recharge (`velocity`, m/day). The
+`sites` positions (longitude, latitude) tell the 3D model which columns each site owns;
+`bottom_depth` is the depth of the 1D model bottom below the 3D model top.
 
 ## 3D model
-Defined in the "model_3d" section of the config file 
-see comments in the section.
+Defined in the `model_3d` section of the config file, see the comments there.
+
+## Simulation (`run_simulate.sh`)
+`hlavo simulate config.yaml -w <this folder>` runs the coupled loop with the `Model3DAPI`
+backend (`hlavo/composed/model_3d_api.py`, MF6 in-process). Its model builder
+`hlavo.deep_model.simulation_build:build_gwf` reads `geometry/geometry.nc` and the materials
+of `model_3d.common.model_builder_config.materials` (`hlavo/deep_model/materials.py`) and builds:
+DIS (IDOMAIN from the geometry), NPF/STO per cell from its unit, starting head
+`top + initial_head_offset`, array recharge (written by the coupling every step), drains on all
+top cells, no-flow sides and bottom. Each active column belongs to the nearest 1D site.
+
+Every day (one MF6 time step) the 1D recharge is applied to the columns of its site, MF6 solves
+the step, and each site gets back the hydrostatic pressure head at its bottom,
+`water_table - (top - bottom_depth)`, averaged over its columns.
+
+Outputs: `model_3d/` (MF6 input files, `gwf.lst`, heads/budget of the last step `gwf.hds`,
+`gwf.cbc`), `predictions.jsonl` (`site_prediction` pressure head and velocity per day and site),
+logs `hlavo_main.log`, `worker_1d_site_*.log`.
+
+Result of 2026-12-13 (5 days, recharge 3e-4 m/day at all sites): about 25 s; columns per site
+1: 4092, 2: 3867, 3: 1198; pressure heads 0.72 to 1.07 m, all finite.
 
 ## Geometry build (`run_build_model.sh`)
 `hlavo build_model config.yaml -w <this folder>` reads the QGIS project given in
@@ -16,7 +40,8 @@ see comments in the section.
   `hlavo/deep_model/geometry.py` recreates it without the GIS, e.g. on a cluster;
 - `geometry.vtm` (+ `geometry/`): VTK multiblock for ParaView (local XY coordinates), blocks
   `cells` (cell data `material`, `active`), `surface_<unit>`, `boundary`.
-Log: `build_model.log`. No material properties and no MODFLOW files yet (milestone 5).
+Log: `build_model.log`. No material properties and no MODFLOW files (those are built by
+`run_simulate.sh`).
 
 The geometry is the only step that needs the GIS. The intended workflow: build it on the
 desktop, check `geometry.vtm` in ParaView, copy `geometry/` to the cluster, and build and run
@@ -78,11 +103,15 @@ reads the GIS) -> `Geometry.from_surfaces` (grid layers and materials, no GIS) -
    - a surface is valid in a column only if it has data there and lies above the previous valid
      surface. A missing (NaN) or lower surface is skipped, so the unit below continues upwards.
    - The relief closes the column, so the relief "unit" never gets any cells.
+   - Lenses (decision D2 in `MILESTONES.md`): a pair `<X>_base` / `<X>_top` bounds one lens
+     unit `<X>`. `<X>_top` starts no unit: above it, the column continues with the unit it had
+     below `<X>_base`. E.g. `Q_base`, then `Q6_base` .. `Q6_top` is `Q6`, then `Q_base` again.
    `material` holds the index into the list of unit names (bottom-up), -1 outside the model.
 8. **Output.** `save` writes `geometry.nc` (netCDF 3, xarray, scipy engine):
-   - variables `top` (row, col), `material` (layer, row, col), `surface` (unit, row, col),
-     `boundary` (boundary_point, xy);
-   - coordinates `unit` (unit names, bottom-up), `x` (col) and `y` (row) of the column centres;
+   - variables `top` (row, col), `material` (layer, row, col), `surface` (surface_name, row,
+     col), `boundary` (boundary_point, xy);
+   - coordinates `surface_name` (raster names, bottom-up), `unit` (unit names = index of
+     `material`, bottom-up), `x` (col) and `y` (row) of the column centres;
    - attributes: `jtsk_origin_x`/`_y`, `x_min`/`y_min` (south-west grid corner), `dx`, `dy`,
      `dz`.
 
@@ -90,10 +119,10 @@ reads the GIS) -> `Geometry.from_surfaces` (grid layers and materials, no GIS) -
    - `cells`: a structured grid with the cell data `material` and `active`. The cell nodes take
      the mean top of the neighbouring columns, so the grid looks smooth in ParaView. This is for
      display only: in the model, each column has a single top elevation.
-   - `surface_<unit>`: the surfaces at the column centres.
+   - `surface_<raster>`: the surfaces at the column centres.
    - `boundary`: the polygon, drawn at the highest model top.
 
-### Current result (build of 2026-12-07)
+### Current result (build of 2026-12-13)
 - Origin S-JTSK (-700000, -961000); grid corner local (-200, -2920) m.
 - Shape (nlay, nrow, ncol) = (97, 124, 137). 9157 of 16988 columns are active, 888229 of
   1647836 cells.
@@ -101,13 +130,12 @@ reads the GIS) -> `Geometry.from_surfaces` (grid layers and materials, no GIS) -
   343.9 m a.s.l.
 - 19 rasters, bottom-up: `Pw-merged`, `TCb1-merged`, `TMw-merged`, `TCb2-merged`, `TNw-merged`,
   `TCb3-merged`, `TNg-merged`, `Q_base`, `Q6_base`, `Q6_top`, `Q5_base`, `Q5_top`, `Q3_base`,
-  `Q3_top`, `Q2_base`, `Q2_top`, `Q1_base`, `Q1_top`, `relief`. `Pw-merged` fills most cells
-  (576134); some Quaternary units get only tens of cells (`Q5_base` 33, `Q5_top` 81).
+  `Q3_top`, `Q2_base`, `Q2_top`, `Q1_base`, `Q1_top`, `relief`.
+- 14 units: the 7 Tertiary ones, `Q_base`, the lenses `Q6`, `Q5`, `Q3`, `Q2`, `Q1`, and `relief`
+  (no cells). `Pw-merged` fills most cells (576137), `Q_base` 31374; the lenses get only tens to
+  thousands of cells (`Q5` 33, `Q1` 2700).
 
 ### Open points
-- ?? The `Q*_top` rasters are treated as unit bases like all others, so the cells above e.g.
-  `Q6_top` get the material `Q6_top`. If `Q*_base` / `Q*_top` delimit one Quaternary body,
-  the cells above `Q*_top` should belong to the unit above instead (QaR in `PLAN.md`).
 - The "Otto TODO" comment in `qgis_reader.py` (`_read_rasters_xml`) says that the polygon
   clipping is not applied. It is applied now (`_mask_raster_full`).
 

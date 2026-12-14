@@ -10,10 +10,13 @@ from __future__ import annotations
 import flopy
 import numpy as np
 
+from hlavo.composed.common_data import ComposedData
 from hlavo.composed.model_3d_api import NO_SITE, GwfSetup
+from hlavo.composed.sites_1d import Sites1D
 
 
-def build_cube(sim: flopy.mf6.MFSimulation, locations_1d: list[int], config: dict) -> GwfSetup:
+def build_cube(sim: flopy.mf6.MFSimulation, sites: Sites1D, config: dict, composed: ComposedData) -> GwfSetup:
+    _ = composed
     nlay, nrow, ncol = 3, int(config.get("nrow", 2)), int(config.get("ncol", 4))
     initial_head = float(config.get("initial_head", -60.0))
     # GWF: groundwater-flow model; its MF6 memory name is "CUBE".
@@ -41,6 +44,7 @@ def build_cube(sim: flopy.mf6.MFSimulation, locations_1d: list[int], config: dic
     flopy.mf6.ModflowGwfrcha(gwf, pname="rcha", recharge=0.0)
 
     # Column ownership: west half -> first 1D site, east half -> second 1D site.
+    locations_1d = sites.site_ids
     assert len(locations_1d) == 2, "cube test geometry is laid out for two 1D sites"
     cell_owner = np.full((nrow, ncol), NO_SITE, dtype=int)
     cell_owner[:, : ncol // 2] = locations_1d[0]

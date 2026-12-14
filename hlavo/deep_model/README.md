@@ -1,48 +1,23 @@
 # Creation of MODFLOW Based Deep Model
 
-State on 11.2.2026
+State on 13.12.2026 (milestone 5).
 
 ## Main workflow
 
-1. Build grid/layers/material IDs from GIS and write base MODFLOW input files (infrequent):
-```
-python build_modflow_grid.py --config <config_file>
-```
-2. Add material parameters from YAML (frequent tuning/calibration):
-```
-python add_material_parameters.py --config <config_file>
-```
-3. Run MODFLOW:
-```
-python run_model.py --config <config_file>
-```
-4. Create Paraview and plot visualizations:
-```
-python visualize_results.py --config <config_file>
-```
+1. GIS -> geometry (infrequent, on the desktop; needs the GIS data):
+   `hlavo build_model <config.yaml> -w <workdir>` -> `<workdir>/geometry/geometry.nc`, `geometry.vtm`
+   (`geometry.py`, `qgis_reader.py`).
+2. Coupled simulation: `hlavo simulate <config.yaml> -w <workdir>` with the `Model3DAPI` backend
+   and the model builder `hlavo.deep_model.simulation_build:build_gwf`, which builds the MF6
+   model from the geometry and the materials of the config (`materials.py`).
 
-`run_model.py` and `visualize_results.py` both expect `grid_output_path` and
-`material_parameters_output_path` to exist (produced by steps 1 and 2).
-The plot outputs now include a groundwater-surface elevation map.
-Cross-sections can be zoomed to the upper part via `plots.xsection_depth_window`.
-Temporal visualization includes:
-- groundwater change map (`groundwater_change_name`)
-- groundwater hydrograph at selected cell (`hydrograph_name`)
-- X/Y section groundwater profiles for initial/mid/final times (`xsection_*_times_name`)
-- material class X/Y cross-sections (`material_class_x_section.png`, `material_class_y_section.png`)
-- ParaView cell data `material_class` (0=other, 1=sand, 2=clay)
+Example and documentation: `runs/composed_3D_only` (`run_build_model.sh`, `run_simulate.sh`,
+README.md). Geologic units, the `Q*_base`/`Q*_top` lenses, and the material config are
+described in the docstrings of `geometry.py` and `materials.py`.
 
-For long-term setup with visible level changes, use `config/model_longterm.yaml`.
-
-Material parameters in config are grouped by `materials`:
-- `materials.all` is required and contains defaults plus all former `unsat` parameters.
-- `materials.sand` and `materials.clay` define only `horizontal_conductivity`, `vertical_conductivity`.
-- automatic assignment rule for interfaces starting with `Q`:
-  - `Q*_base` -> sand
-  - `Q*_top` -> clay
-  - non-`Q` interfaces use `materials.all` defaults
-
-
+The former standalone scripts (`build_modflow_grid.py`, `add_material_parameters.py`,
+`run_model.py`, `run_workflow*.sh`) were removed in milestone 5. `visualize_results.py` and the
+configs in `config/` belong to them and do not work any more (kept until the plots are ported).
 
 ## structure
 
@@ -50,8 +25,8 @@ Material parameters in config are grouped by `materials`:
 - `model/`: workdir prepared for potential MODFLOW input/output files produced by model preparation and model run scripts
 
 - `qgis_reader.py` - module to read and resample data from GIS resources, produces numpy arrays
-- `build_model_grid.py` - uses surface map arryas produced by qgis_reader to constructe modflow geometry with assigned materials
-- `model_config.yaml` - basic model configuration
+- `geometry.py` - `Geometry` built from the qgis_reader arrays: grid, layers, geologic units
+- `materials.py`, `simulation_build.py` - material parameters and the MF6 model for the coupled run
 
 
 

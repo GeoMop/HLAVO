@@ -1,17 +1,65 @@
 seed: 123456
-start_datetime: "2025-05-16T12:24:27"
-end_datetime: "2025-08-13T23:40:51"
+# Simulated interval: 5 days, one MF6 time step (= coupling step) per day.
+start_datetime: "2025-05-16T00:00:00"
+end_datetime: "2025-05-21T00:00:00"
 model_3d:
-  backend_class_name: "Model3DBackend"
+  # MODFLOW 6 run in-process through the MODFLOW API (hlavo/composed/model_3d_api.py).
+  backend_class_name: "Model3DAPI"
   common:
     name: "uhelna"
+    # Coupling step [h] = MF6 time step.
+    time_step_hours: 24.0
+    # Keyword arguments of flopy.mf6.ModflowIms (MF6 solver settings).
+    ims:
+      complexity: "MODERATE"
+    writer:
+      class_name: "FilePredictionWriter"
+    # Builds the MF6 model from <workdir>/geometry (written by run_build_model.sh) and the
+    # materials below, see hlavo/deep_model/simulation_build.py.
+    model_builder: "hlavo.deep_model.simulation_build:build_gwf"
+    model_builder_config:
+      simulation:
+        # Conductance [m^2/day] of the drains on all top cells (elevation = model top).
+        drain_conductance: 100.0
+        # Starting head [m] relative to the model top, in every cell.
+        initial_head_offset: -1.0
+      # Material parameters, see hlavo/deep_model/materials.py. `all` gives the defaults of
+      # every parameter (all required); a section named after a geologic unit of the geometry
+      # (`Geometry.material_names`, e.g. Q_base, Q6, Pw-merged) overrides them for that unit.
+      # A value is a number (fixed) or [lo, init, hi] (bounds for calibration; init is used).
+      # Demo values, not calibrated.
+      materials:
+        all:
+          # AGENT: document each parameter here (a demo file)
+          # Comment quantity name and unit according to modflow6 documentation.
+          # Put parameters that does not apply to volumetric materials out of the all section
+          # logic should be that what is in all is applied to all materials as common/default value
+          # Resolved: each parameter documented below with unit and MF6 quantity; non-material keys moved out (M5 Q4); `all` gives the defaults, unit sections override.
+          # Horizontal saturated hydraulic conductivity [m/s] (MF6 NPF K, converted to m/day).
+          horizontal_conductivity: [1.0e-08, 1.0e-06, 1.0e-04]
+          # Vertical saturated hydraulic conductivity [m/s] (MF6 NPF K33, converted to m/day).
+          vertical_conductivity: [1.0e-08, 1.0e-06, 1.0e-04]
+          # Specific storage [1/m] (MF6 STO SS).
+          specific_storage: 1.0e-05
+          # Specific yield [-] of the convertible top layer (MF6 STO SY).
+          specific_yield: [0.05, 0.1, 0.25]
+          # Porosity [-]; not used by MF6 GWF yet.
+          porosity: 0.3
+          # van Genuchten alpha [1/m] and n [-]; not used by MF6 GWF yet.
+          vG_alpha: 1.0
+          vG_n: 2.0
+        # Quaternary sediments: more permeable (former `sand` section).
+        Q_base:
+          horizontal_conductivity: [1.0e-06, 1.0e-05, 1.0e-03]
+          vertical_conductivity: [1.0e-06, 1.0e-05, 1.0e-03]
+        Q1:
+          horizontal_conductivity: [1.0e-06, 1.0e-05, 1.0e-03]
+          vertical_conductivity: [1.0e-06, 1.0e-05, 1.0e-03]
+        Q2:
+          horizontal_conductivity: [1.0e-06, 1.0e-05, 1.0e-03]
+          vertical_conductivity: [1.0e-06, 1.0e-05, 1.0e-03]
 
-    total_time_days: 15.0
-    # Total simulated time in days. If omitted, a single step is run.
-    executable: "mf6"
-    # executable to run for the 3d model - some version of modflow
-    max_time_step_days: 1.0
-
+  # GIS -> geometry (run_build_model.sh), see README.md "Geometry build".
   geometry:
     qgis_project_path: ../../hlavo/deep_model/GIS/uhelna_all.qgs
     boundary_layer_name: domain_around_mine
@@ -21,58 +69,12 @@ model_3d:
       y: 40.0
       z: 4.0
 
-  materials:
-    all:
-      # AGENT: document each parameter here (a demo file)
-      # Comment quantity name and unit according to modflow6 documentation.
-      # Put parameters that does not apply to volumetric materials out of the all section
-      # logic should be that what is in all is applied to all materials as common/default value
-      horizontal_conductivity: 1.0e-06
-      vertical_conductivity: 1.0e-06
-      porosity: 0.3
-      vG_n: 2.0
-      vG_alpha: 1.0
-      recharge_rate: 0.0001
-      vks: 1.0e-06
-      thtr: 0.05
-      thts: 0.3
-      thti: 0.2
-      eps: 3.5
-      surfdep: 0.0
-      pet: 0.0
-      extdp: 1.0
-      extwc: 0.1
-      ha: 0.0
-      hroot: 0.0
-      rootact: 0.0
-      ntrailwaves: 7
-      nwavesets: 40
-      simulate_et: false
-      unsat_etwc: false
-      unsat_etae: false
-      simulate_gwseep: true
-      hydraulic_conductivity: 1.0e-06
-      specific_yield: 0.1
-      specific_storage: 1.0e-05
-      initial_head_offset: -1.0
-      perlen: 1.0
-      nstp: 1
-      tsmult: 1.0
-    sand:
-      horizontal_conductivity: 1.0e-05
-      vertical_conductivity: 1.0e-05
-    clay:
-      horizontal_conductivity: 1.0e-07
-      vertical_conductivity: 1.0e-07
-
-  plots:
-    enabled: true
-    dpi: 150
-    xsection_depth_window: 40.0
-
 model_1d:
   model_1d_class_name: "Model1DConstantWeather"
   site_ids: [1, 2, 3]
+  # Depth [m] of the 1D model bottom below the 3D model top; the 3D model sends the pressure
+  # head at this depth (decision D1 in MILESTONES.md).
+  bottom_depth: 2.0
   sites:
     - longitude: 14.8800
       latitude: 50.8600

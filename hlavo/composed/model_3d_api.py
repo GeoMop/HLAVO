@@ -3,8 +3,8 @@
 This module is the `Model3DAPI` backend of `Model3D` (see `hlavo/composed/model_3d.py`).
 It builds a MODFLOW 6 simulation once, loads the MODFLOW 6 shared library into the Python
 process and advances the simulation one time step per coupling step, exchanging data with
-the 1D surface models between the steps. The older `deep_model.coupled_runtime.Model3DBackend`
-instead rewrites the input files and starts the `mf6` executable anew for every step.
+the 1D surface models between the steps. The former backend `Model3DBackend` (removed in
+milestone 5) instead rewrote the input files and started the `mf6` executable for every step.
 
 
 Background: the MODFLOW 6 API
@@ -63,14 +63,13 @@ Variables used here (``<RCH>`` is the name of the array-based recharge package):
 ======================  ====================================================================
 ``<MODEL>/X``           heads [m] of the active cells, in reduced numbering (below)
 ``<MODEL>/DIS/NODEUSER`` user node number (1-based) of each reduced node
-``<MODEL>/<RCH>/NBOUND`` number of recharge entries in use
-``<MODEL>/<RCH>/NODELIST`` cell (reduced, 1-based) each recharge entry acts on
+``<MODEL>/<RCH>/NBOUND`` number of recharge entries in use (one per model column)
 ``<MODEL>/<RCH>/RECHARGE`` recharge rate [m/day] of each entry; the solver uses these values
 ======================  ====================================================================
 
 Cell numbering. The structured grid of shape (nlay, nrow, ncol) has "user" nodes
 ``n = (lay * nrow + row) * ncol + col`` (0-based here, 1-based in MF6). MF6 removes the cells
-with IDOMAIN <= 0 and numbers the rest consecutively, the "reduced" nodes; X and NODELIST use
+with IDOMAIN <= 0 and numbers the rest consecutively, the "reduced" nodes; X uses
 reduced numbers. NODEUSER maps reduced to user numbers. When no cell is removed, MF6 allocates
 NODEUSER with a single entry and reduced == user numbering.
 
@@ -86,13 +85,20 @@ Per coupling step (``Model3D.run_loop`` -> ``Model3DAPI.model_step``)::
     -> water-table heads read -> pressure heads returned for the 1D models
 
 Geometry, materials and boundary conditions are not defined here. They come from a model
-builder named in the config (``model_builder: "module:function"``, see `ModelBuilder`), so a
-test injects a toy geometry now and the GIS based geometry (milestones 4-5) plugs in later.
-This module owns the time discretization (TDIS), the solver settings (IMS) and the coupling.
+builder named in the config (``model_builder: "module:function"``, see `ModelBuilder`): the
+GIS based model `hlavo.deep_model.simulation_build:build_gwf`, or a toy geometry injected by
+a test. This module owns the time discretization (TDIS), the solver settings (IMS) and the
+coupling.
+
+Recharge (decision D3 in MILESTONES.md): the array-based recharge package has one entry per
+model column, entry ``c = row * ncol + col``, acting on the top cell of the column. The top
+cell of every column owned by a 1D site must be active (checked in `GridMap.from_setup`).
 
 Units: MF6 runs in days and meters. The 1D recharge (Darcy velocity) is taken in m/day.
-Pressure heads returned to 1D are ``head - top`` in meters (negative below the model top),
-consistent with `Model3DDelay`.
+Pressure heads returned to 1D (decision D1 in MILESTONES.md) are hydrostatic pressure heads
+[m] at the 1D model bottom: ``water_table - (top - bottom_depth)``, negative when the water
+table lies below the 1D model bottom; `Sites1D.bottom_depth` is the depth of the 1D model
+bottom below the model top.
 ?? The 1D velocity unit is not settled: simulation_schema.yaml declares m/s (QaR in PLAN.md).
 """
 from __future__ import annotations
@@ -109,6 +115,7 @@ import numpy as np
 from modflowapi import ModflowApi
 
 from hlavo.composed.common_data import ComposedData
+from hlavo.composed.sites_1d import Sites1D
 
 LOG = logging.getLogger(__name__)
 
@@ -127,8 +134,7 @@ class GwfSetup:
                       It must contain a structured grid (DIS) and an array-based recharge
                       package (``flopy.mf6.ModflowGwfrcha``, "RCHA").
     recharge_package: package name (flopy ``pname``) of that recharge package; the coupling
-                      writes the 1D recharge into it. Array-based recharge acts on the top layer,
-                      or on the highest active cell of each column.
+                      writes the 1D recharge into it, one entry per column acting on its top cell.
     cell_owner:       (nrow, ncol) integer array: the 1D site_id owning each model column,
                       `NO_SITE` for columns without a site.
     """
@@ -138,9 +144,10 @@ class GwfSetup:
 
 
 # A model builder adds the GWF model to the given simulation (which already contains TDIS)
-# and returns its `GwfSetup`. Arguments: (simulation, site_ids of the 1D models,
-# `model_builder_config` mapping from the config). Example: tests/composed/modflow_cube.py.
-ModelBuilder = Callable[[flopy.mf6.MFSimulation, list, dict], GwfSetup]
+# and returns its `GwfSetup`. Arguments: (simulation, the 1D sites `Sites1D`,
+# `model_builder_config` mapping from the config, `ComposedData` (workdir, config dir)).
+# Examples: hlavo/deep_model/simulation_build.py, tests/composed/modflow_cube.py.
+ModelBuilder = Callable[[flopy.mf6.MFSimulation, Sites1D, dict, ComposedData], GwfSetup]
 
 
 @attrs.define(frozen=True)
@@ -163,23 +170,32 @@ class GridMap:
                   that 1D site (from `GwfSetup.cell_owner`); every site owns at least one column.
                   Used to average the pressure heads over the site (`site_pressure_heads`) and to
                   spread the site's recharge over its columns (`spread_recharge`).
+    bottom_depth: depth [m] of the 1D model bottom below `top` (`Sites1D.bottom_depth`).
     """
     shape: tuple[int, int, int]
     top: np.ndarray
     node_user: np.ndarray
     site_columns: dict[int, np.ndarray]
+    bottom_depth: float
 
     @classmethod
-    def from_setup(cls, setup: GwfSetup, node_user: np.ndarray, locations_1d: list[int]) -> "GridMap":
+    def from_setup(cls, setup: GwfSetup, node_user: np.ndarray, sites: Sites1D) -> "GridMap":
         dis = setup.gwf.dis
         shape = (int(dis.nlay.array), int(dis.nrow.array), int(dis.ncol.array))
         top = np.broadcast_to(np.asarray(dis.top.array, dtype=float), shape[1:]).copy()
         owner = np.asarray(setup.cell_owner)
         assert owner.shape == shape[1:], f"cell_owner shape {owner.shape} != (nrow, ncol) {shape[1:]}"
-        site_columns = {int(s): np.flatnonzero(owner.ravel() == int(s)) for s in locations_1d}
+        site_columns = {s: np.flatnonzero(owner.ravel() == s) for s in sites.site_ids}
         empty = [s for s, cols in site_columns.items() if cols.size == 0]
         assert not empty, f"No model columns assigned to 1D sites: {empty}"
-        return cls(shape=shape, top=top, node_user=node_user, site_columns=site_columns)
+        # D3: recharge acts on the top cell of a column; the user nodes of layer 0 are the columns.
+        ncpl = shape[1] * shape[2]
+        top_active = np.zeros(ncpl, dtype=bool)
+        top_active[node_user[node_user < ncpl]] = True
+        inactive = {s: int((~top_active[cols]).sum()) for s, cols in site_columns.items() if not top_active[cols].all()}
+        assert not inactive, f"1D sites own columns with an inactive top cell (site_id: count): {inactive}"
+        return cls(shape=shape, top=top, node_user=node_user, site_columns=site_columns,
+                   bottom_depth=sites.bottom_depth)
 
     def full_heads(self, x_reduced: np.ndarray) -> np.ndarray:
         """Heads X (reduced nodes) scattered onto the full (nlay, nrow, ncol) grid.
@@ -211,15 +227,15 @@ class GridMap:
         return table.ravel()
 
     def site_pressure_heads(self, heads: np.ndarray) -> dict[int, float]:
-        """Pressure head (water table - model top) [m] per 1D site, mean over its columns.
+        """Hydrostatic pressure head [m] at the 1D model bottom per 1D site, mean over its columns.
 
         heads: float64 array (nlay, nrow, ncol), heads [m] from `full_heads`.
-        Returns dict site_id -> pressure head [m] at the model top (negative when the water
-        table lies below the top); dry columns of the site are left out of the mean.
-        ?? Reviewer (PR #44): possibly use the head of the top layer instead of the water table,
-        since both the 1D and the 3D model work with negative pressures. Open, see PLAN.md QaR.
+        Returns dict site_id -> ``water_table - (top - bottom_depth)`` [m], negative when the
+        water table lies below the 1D model bottom; dry columns of the site are left out of the
+        mean. Decision D1 in MILESTONES.md: MF6 resolves no unsaturated pressures, so the water
+        table, not the head of the top layer, defines the pressure.
         """
-        pressure = self.water_table(heads) - self.top.ravel()
+        pressure = self.water_table(heads) - (self.top.ravel() - self.bottom_depth)
         result = {}
         for site_id, cols in self.site_columns.items():
             values = pressure[cols]
@@ -263,16 +279,21 @@ class Model3DAPI:
       model_builder_config: mapping passed to the builder (optional, empty by default)
       ims:              keyword arguments of flopy.mf6.ModflowIms (solver settings), e.g. {complexity: MODERATE}
       lib_path:         path to libmf6 (optional, `default_libmf6()` otherwise)
+    The `model_1d` config gives the 1D sites (`Sites1D`: positions, `bottom_depth`).
 
     Interface used by `Model3D.run_loop`, in this order: `build_cell_assignment()` (starts MF6),
     `initial_heads_to_1d()`, then per step `choose_dt()` and `model_step()`, `well_prediction()`,
     and `close()` at the end.
     """
 
-    def __init__(self, composed: ComposedData, model_3d_cfg: dict, locations_1d) -> None:
+    def __init__(self, composed: ComposedData, model_3d_cfg: dict, locations_1d, model_1d_cfg: dict) -> None:
         self.composed = composed
         self.cfg = model_3d_cfg
         self.locations_1d = [int(s) for s in locations_1d]
+        self.sites = Sites1D.from_config(model_1d_cfg)
+        assert list(self.sites.site_ids) == self.locations_1d, (
+            f"Sites {self.sites.site_ids} differ from the coupled 1D sites {self.locations_1d}"
+        )
         hours = float(model_3d_cfg["time_step_hours"])
         self.time_step = np.timedelta64(int(round(hours * 3600)), "s")
         # Folder of the MF6 input and output files (MF6 working directory).
@@ -311,7 +332,7 @@ class Model3DAPI:
         perlen, nstp = self._time_discretization()
         flopy.mf6.ModflowTdis(sim, time_units="DAYS", nper=1, perioddata=[(perlen, nstp, 1.0)])
         builder = resolve_builder(self.cfg["model_builder"])
-        setup = builder(sim, self.locations_1d, dict(self.cfg.get("model_builder_config", {})))
+        setup = builder(sim, self.sites, dict(self.cfg.get("model_builder_config", {})), self.composed)
         assert isinstance(setup, GwfSetup), f"model builder must return GwfSetup, got {type(setup)}"
         ims = flopy.mf6.ModflowIms(sim, **self.cfg["ims"])
         sim.register_ims_package(ims, [setup.gwf.name])
@@ -361,12 +382,12 @@ class Model3DAPI:
         n_reduced = self.mf6.get_value_ptr(self._head_addr).size
         # MF6 allocates NODEUSER with a single entry when IDOMAIN removes no cells (reduced == user).
         node_user = np.arange(n_reduced) if node_user.size != n_reduced else node_user - 1
-        self.grid = GridMap.from_setup(setup, node_user, self.locations_1d)
+        self.grid = GridMap.from_setup(setup, node_user, self.sites)
 
     def _get(self, var: str, component: str | None = None) -> np.ndarray:
         """Copy of the MF6 variable `var` of our model, optionally of a package (`component`).
 
-        var:       MF6 variable name, e.g. "NODEUSER", "NBOUND", "NODELIST".
+        var:       MF6 variable name, e.g. "NODEUSER", "NBOUND".
         component: package name (e.g. "DIS" or the recharge package), None for model-level variables.
         Returns a new numpy array (MF6 memory is not changed by writing into it): float64 for
         MF6 double variables, int32 for integer variables, shape as reported by MF6; a scalar
@@ -383,30 +404,21 @@ class Model3DAPI:
 
         recharge_columns: float64 array (nrow * ncol,), recharge rate [m/day] (positive = water
                           entering the model) per column ``c = row * ncol + col``, as returned by
-                          `GridMap.spread_recharge`. Each column's value is applied to the cell
-                          that MF6's recharge entry of that column acts on.
-        The solver takes, for entry i of the package, the rate RECHARGE[i] on the cell NODELIST[i]
-        (MF6 `rch_cf`: right-hand side = -recharge * cell area). NBOUND entries are in use;
-        NODELIST holds reduced 1-based cell numbers, mapped here to model columns. MF6 may move
-        an entry to the highest active cell of its column, so NODELIST is read at every step.
-        RECHARGE is written through a pointer, directly into MF6 memory. BOUND must not be used:
-        it has zero columns for this package (see the pitfall in the module doc).
+                          `GridMap.spread_recharge`.
+        The array-based package has one entry per column, entry c on the top cell of column c
+        (MF6 `BndExtType.default_nodelist`); the solver takes the rate RECHARGE[c] on that cell
+        (MF6 `rch_cf`: right-hand side = -recharge * cell area). Columns whose top cell is
+        removed by IDOMAIN get no recharge in MF6; `GridMap.from_setup` checks that no 1D site
+        owns such a column (decision D3). RECHARGE is written through a pointer, directly into
+        MF6 memory. BOUND must not be used: it has zero columns for this package (see the
+        pitfall in the module doc).
         Must be called after `prepare_time_step`: MF6 reads the stress-period input there,
         which would overwrite earlier values. With a single stress period the input is read
         only once, so the values written here stay in force for the time step.
         """
-        # NBOUND: int32 scalar (shape (1,)), number of recharge entries in use;
-        #   for the array-based package NBOUND = nrow * ncol, entry i belongs to column i.
+        # NBOUND: int32 scalar (shape (1,)), number of recharge entries in use = nrow * ncol.
         nbound = int(np.ravel(self._get("NBOUND", self._recharge_pkg))[0])
-        # NODELIST: int32 array (maxbound,), maxbound = nrow * ncol here; reduced 1-based number of
-        #   the cell of every entry: the top cell of the column, moved by MF6 down to the highest
-        #   active cell when the top cell is inactive.
-        # ?? A column whose top cell is removed by IDOMAIN has NODELIST <= 0 and MF6 gives it no
-        #   recharge at all; here such an entry maps to a wrong column (negative index), harmless
-        #   only because MF6 ignores the entry.
-        nodes = np.asarray(self._get("NODELIST", self._recharge_pkg), dtype=int)[:nbound] - 1
-        ncpl = self.grid.shape[1] * self.grid.shape[2]
-        columns = self.grid.node_user[nodes] % ncpl
+        assert nbound == recharge_columns.size, f"Recharge entries {nbound} != model columns {recharge_columns.size}"
         # MF6 API: get_var_address -> "<MODEL>/<RCH>/RECHARGE" (see `initialize`).
         address = self.mf6.get_var_address("RECHARGE", self._model, self._recharge_pkg)
         # MF6 API: get_value_ptr(address) -> numpy array sharing memory with MF6.
@@ -414,7 +426,7 @@ class Model3DAPI:
         #   this array changes MF6's input directly; the solver uses it in do_time_step.
         recharge = self.mf6.get_value_ptr(address)
         assert recharge.ndim == 1 and recharge.size >= nbound, f"Unexpected RECHARGE shape {recharge.shape}"
-        recharge[:nbound] = recharge_columns[columns]
+        recharge[:nbound] = recharge_columns
 
     def build_cell_assignment(self) -> None:
         """Start MF6; the name is the entry point `Model3D.run_loop` calls on every backend."""

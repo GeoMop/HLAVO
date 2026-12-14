@@ -35,7 +35,7 @@ def setup_models(work_dir, config_path, client):
     Queue(queue_name_1d_to_3d, client=client)
 
 
-    model_3d = Model3D(composed, config_data['model_3d'], locations_1d)
+    model_3d = Model3D(composed, config_data['model_3d'], locations_1d, model_1d_cfg)
     #t_end = model_3d.resolve_t_end()
 
     # All ZARR input is read here, in the main process (the 3D side), and each 1D worker gets

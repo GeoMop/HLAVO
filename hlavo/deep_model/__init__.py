@@ -1,13 +1,8 @@
-# DRAFT
-"""Exports for deep_model."""
+"""Deep (3D) model: GIS -> geometry (`geometry`, `qgis_reader`), materials (`materials`),
+MODFLOW 6 model for the coupled run (`simulation_build`)."""
 
-from .build_modflow_grid import (
-    BuildConfig,
-    active_mask_from_rasters,
-    assign_materials,
-    build_modflow_grid,
-)
-from .model_3d_cfg import Model3DCommonConfig
+from .geometry import Geometry
+from .materials import materials_from_config
 from .qgis_reader import (
     BoundaryPolygon,
     Grid,
@@ -19,16 +14,13 @@ from .qgis_reader import (
 )
 
 __all__ = [
+    "Geometry",
+    "materials_from_config",
     "GeometryConfig",
-    "Model3DCommonConfig",
     "RasterLayer",
     "BoundaryPolygon",
     "Grid",
     "ModelInputs",
     "QgisProjectReader",
     "write_vtk_surfaces",
-    "BuildConfig",
-    "active_mask_from_rasters",
-    "assign_materials",
-    "build_modflow_grid",
 ]

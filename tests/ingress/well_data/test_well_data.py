@@ -4,10 +4,38 @@
 
 from pathlib import Path
 
+import pytest
+
 from hlavo.ingress import well_data
 from hlavo.ingress.well_data import well_data_plot
 
 well_data_path = Path(well_data.__file__).parent
+
+# Excel sources tracked by DVC (`dvc pull`); not available in CI.
+DRAW_XLS = well_data_path / "25_09_27_Odbery_Uhelna.xlsx"
+WATER_LEVEL_XLS = [
+    well_data_path / "25_09_27_vrty_III.etapa_vše.xlsx",
+    well_data_path / "25_09_27_vrty_nové_vše.xlsx",
+    well_data_path / "25_09_27_vrty_staré_vše.xlsx",
+]
+
+
+def _requires(*paths: Path):
+    missing = [p.name for p in paths if not p.exists()]
+    return pytest.mark.skipif(bool(missing), reason=f"DVC data not pulled: {missing}")
+
+
+@pytest.fixture
+def local_store(tmp_path, monkeypatch):
+    """Local zarr store for the test.
+
+    zarr_fuse lets the schema ATTRS (wells_schema.yaml: s3://hlavo-release/wells.zarr) override
+    the STORE_URL argument; only the ZF_STORE_URL environment variable overrides the schema.
+    Without it the tests would remove and rewrite the release S3 store (or fail without S3 keys).
+    """
+    store_url = tmp_path / "well_data_store"
+    monkeypatch.setenv("ZF_STORE_URL", str(store_url))
+    return store_url
 
 
 def csv_output(csv_file, df):
@@ -49,13 +77,14 @@ def test_borehole_sections():
     csv_output(csv_path, excel_df)
 
 
-def test_borehole_draw(tmp_path):
-    xls_file = well_data_path / "25_09_27_Odbery_Uhelna.xlsx"
+@_requires(DRAW_XLS)
+def test_borehole_draw(local_store):
+    xls_file = DRAW_XLS
     sheetname = "List1"
     section_file = well_data_path / "Vrty_souradnice_perforace.xlsx"
     section_sheetname = "List1"
     csv_path = "./borehole_water_draw_out.csv"
-    store_url = tmp_path / "well_data_store"
+    store_url = local_store
 
     well_data._remove_zarr_store(STORE_URL=store_url)
     df_sections = _sections_with_draw_well(
@@ -71,21 +100,16 @@ def test_borehole_draw(tmp_path):
     csv_output(csv_file=csv_path, df=excel_df)
     
     
-def test_borehole_water_level(tmp_path):
-    # tests of existing files
-    assert (well_data_path / "25_09_27_vrty_III.etapa_vše.xlsx").exists()
-    assert (well_data_path / "25_09_27_vrty_nové_vše.xlsx").exists()
-    assert (well_data_path / "25_09_27_vrty_staré_vše.xlsx").exists()
+@_requires(DRAW_XLS, *WATER_LEVEL_XLS)
+def test_borehole_water_level(local_store):
 
     section_file = well_data_path / "Vrty_souradnice_perforace.xlsx"
     sheetname = "List1"
     section_csv = "borehole_water_level_out.csv"
-    draw_file = well_data_path / "25_09_27_Odbery_Uhelna.xlsx"
+    draw_file = DRAW_XLS
     draw_sheetname = "List1"
-    water_level_files = [well_data_path / "25_09_27_vrty_III.etapa_vše.xlsx",
-                         well_data_path / "25_09_27_vrty_nové_vše.xlsx",
-                         well_data_path / "25_09_27_vrty_staré_vše.xlsx"]
-    store_url = tmp_path / "well_data_store"
+    water_level_files = WATER_LEVEL_XLS
+    store_url = local_store
 
     well_data._remove_zarr_store(STORE_URL=store_url)
     df_sections = _sections_with_draw_well(well_data.read_sections(section_file, sheetname))

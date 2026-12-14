@@ -14,8 +14,6 @@ from dask.distributed import Queue
 
 from hlavo.composed.data_1d_to_3d import Data1DTo3D
 from hlavo.composed.data_3d_to_1d import Data3DTo1D
-import hlavo.deep_model.model_3d_cfg as cfg3d
-from hlavo.deep_model.coupled_runtime import Model3DBackend
 from hlavo.composed.model_3d_api import Model3DAPI
 from hlavo.composed.prediction_writer import prediction_writer_from_config
 from hlavo.misc.class_resolve import resolve_named_class
@@ -35,7 +33,9 @@ MILLISECONDS_PER_DAY = 86_400_000.0
 #
 
 class Model3DBackendMock:
-    def __init__(self, composed: ComposedData, model_3d_cfg: dict, locations_1d) -> None:
+    def __init__(self, composed: ComposedData, model_3d_cfg: dict, locations_1d, model_1d_cfg: dict) -> None:
+        # model_1d_cfg: the `model_1d` config section; the mocks need no site positions.
+        _ = model_1d_cfg
         self.composed = composed
         self.locations_1d = locations_1d
         self.model_3d_cfg = model_3d_cfg
@@ -72,8 +72,8 @@ class Model3DBackendMock:
 class Model3DDelay(Model3DBackendMock):
     TARGET_WATER_LEVEL = -60.0
 
-    def __init__(self, composed: ComposedData, model_3d_cfg: dict, locations_1d) -> None:
-        super().__init__(composed, model_3d_cfg, locations_1d)
+    def __init__(self, composed: ComposedData, model_3d_cfg: dict, locations_1d, model_1d_cfg: dict) -> None:
+        super().__init__(composed, model_3d_cfg, locations_1d, model_1d_cfg)
         self.water_level = float(model_3d_cfg["initial_water_level"])
 
     def initial_heads_to_1d(self) -> dict[int, float]:
@@ -123,7 +123,9 @@ def _receive_from_1d(queue: Queue, worker_futures: dict | None):
 
 
 class Model3D:
-    def __init__(self, composed:ComposedData, model_3d_cfg: dict, locations_1d):
+    def __init__(self, composed: ComposedData, model_3d_cfg: dict, locations_1d, model_1d_cfg: dict):
+        """model_3d_cfg: the `model_3d` config section; model_1d_cfg: the `model_1d` section
+        (the backend may need the 1D site positions, see `Sites1D`)."""
         self.composed = composed
         self.locations_1d = locations_1d
         common_cfg = model_3d_cfg["common"]
@@ -133,9 +135,10 @@ class Model3D:
             backend_class_name = str(common_cfg["backend_class_name"])
         backend_class = resolve_named_class(
             backend_class_name,
-            (Model3DBackendMock, Model3DDelay, Model3DAPI, Model3DBackend),
+            (Model3DBackendMock, Model3DDelay, Model3DAPI),
         )
-        self.backend = backend_class(composed, model_3d_cfg=common_cfg, locations_1d=locations_1d)
+        self.backend = backend_class(composed, model_3d_cfg=common_cfg, locations_1d=locations_1d,
+                                     model_1d_cfg=model_1d_cfg)
         self.writer = prediction_writer_from_config(composed, locations_1d, common_cfg)
 
 

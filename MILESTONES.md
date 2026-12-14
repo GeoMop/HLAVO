@@ -7,9 +7,10 @@
 **Status**
 - Milestone 1: done. Test: `tests/composed/test_composed.py`, `tests/composed/test_composed_kalman_mock.py`.
 - Milestone 2: done (`0b6b2e4`). Test: `tests/composed/test_prediction_writer.py` (file and ZARR writer variants).
-- Milestone 3: done (branch `codex/m3-modflowapi`). `hlavo/composed/model_3d_api.py` (`Model3DAPI`), test: `tests/composed/test_model_3d_api.py` with injected geometry `tests/composed/modflow_cube.py`.
-- Milestone 4: done (branch `codex/m4-geometry`). `hlavo/deep_model/geometry.py` (`Geometry`), test: `tests/deep_model/test_geometry.py`; run: `runs/composed_3D_only/run_build_model.sh` -> `geometry/geometry.nc`, `geometry/geometry.vtm`.
-- Milestone 5-7: open. Earlier attempts on `ot_milestones`.
+- Milestone 3: done, merged to `main` in PR #44 (2026-12-04). `hlavo/composed/model_3d_api.py` (`Model3DAPI`), test: `tests/composed/test_model_3d_api.py` with injected geometry `tests/composed/modflow_cube.py`.
+- Milestone 4: done, merged to `main` in PR #47 (2026-12-07). `hlavo/deep_model/geometry.py` (`Geometry`), test: `tests/deep_model/test_geometry.py`; run: `runs/composed_3D_only/run_build_model.sh` -> `geometry/geometry.nc`, `geometry/geometry.vtm`.
+- Milestone 5: done on branch `codex/m5-materials`. `hlavo/deep_model/materials.py`, `hlavo/deep_model/simulation_build.py`; tests: `tests/deep_model/test_materials.py`, `tests/composed/test_model_3d_gis.py`; run: `runs/composed_3D_only/run_simulate.sh`. Decisions D1-D4 implemented.
+- Milestone 6: next (pumping wells). Milestone 7: open. Earlier attempts on `ot_milestones`.
 
 ## Rules
 
@@ -66,6 +67,70 @@ and verify it runs. I already checked that the package is indeed available.
 
      Its fine to use flopy as is it fine for building the simulation. I only want to avoid repeated execution of the simulation as coupled with the surface model and rather use the modflowapi and out own loop.
      
+## Design decisions
+
+Decisions taken by the user, with the question and the alternatives, so that they can be revisited
+if the assumptions change. Each item names the code it affects; implementation is part of the
+milestone given. The original questions stay in the `PLAN.md` QaR section (marked as decided).
+
+### D1 Pressure head passed from 3D to 1D (decided 2026-12-13, implemented in M5)
+- Question: which pressure head does `Model3DAPI` send to each 1D model
+  (`GridMap.site_pressure_heads` in `hlavo/composed/model_3d_api.py`, `Data3DTo1D.pressure_head`)?
+  The code sends `water_table - model_top` (pressure at the ground surface), while the
+  `Data3DTo1D` docstring says "pressure head at the bottom of the 1D model". The PR #44 review
+  (jbrezmorf) suggested the top-layer head instead.
+- Options:
+  a) hydrostatic pressure at the 1D model bottom: `water_table - (model_top - depth_1d)`;
+  b) keep `water_table - model_top` and fix the docstring;
+  c) head of the top active cell minus the model top (reviewer's suggestion).
+- Choice: **a)**. Reason: MF6 (GWF) does not compute unsaturated pressures, so the top-layer head is
+  not a suction; the water table is the quantity MF6 resolves, and the 1D model needs its lower
+  boundary condition at its own bottom depth.
+- Consequence: the 1D bottom depth `depth_1d` [m below the model top] must be available per site
+  (from the 1D model config); `Data3DTo1D` docstring stays as is.
+  Implemented as the required key `model_1d.bottom_depth` (one value for all sites, Q1 of the
+  M5 plan), read into `Sites1D` (`hlavo/composed/sites_1d.py`).
+- Revisit if: the 1D lower boundary moves to the water table, or the 3D model starts computing
+  unsaturated flow (e.g. UZF).
+
+### D2 Meaning of the `Q*_top` rasters (decided 2026-12-13, implemented in M5)
+- Question: `Geometry._assign_material` (`hlavo/deep_model/geometry.py`) treats every HG raster as
+  the base of a unit named after it, so cells above `Q6_top` get the material `Q6_top`
+  (12,213 cells in the current build). The pairs `Q*_base`/`Q*_top` look like thin Quaternary
+  lenses (e.g. Q6 253 -> 260 m, Q5 270 -> 273 m mean elevation).
+- Options:
+  a) a `Q*_base`..`Q*_top` pair bounds one body (`Q6`, `Q5`, ...); cells above `Q*_top` fall back to
+     the enclosing Quaternary unit (`Q_base`);
+  b) keep every raster as the base of its own unit (own material parameters for `Q*_top`);
+  c) leave open and ask the author of the HG model layers.
+- Choice: **a)** close the lens.
+- Consequence: material names become `Q6`, `Q5`, `Q3`, `Q2`, `Q1` instead of `Q*_base`/`Q*_top`;
+  the material config of M5 uses these names; geometry has to be rebuilt.
+- Revisit if: the geologist confirms that the `*_top` surfaces start separate units.
+
+### D3 Recharge for columns with an inactive top cell (decided 2026-12-13, implemented in M5)
+- Question: `Model3DAPI._set_recharge` maps recharge entries to cells through `NODELIST`; a column
+  whose top cell is removed by IDOMAIN gets no recharge in MF6.
+- Fact: the layers follow the relief, so every active column of the current geometry has all its
+  layers active (888,229 active cells = 9,157 active columns x 97 layers); the case does not occur.
+- Options:
+  a) write the recharge per column directly (entry i = column i), drop the `NODELIST` mapping, and
+     assert at simulation build that the top cell of every active column is active;
+  b) support it: set `IRCH` to the highest active layer of each column.
+- Choice: **a)** assert and simplify.
+- Revisit if: the geometry starts removing top cells (e.g. pits, lakes, a non-terrain-following top).
+
+### D4 Removal of the old deep-model code (decided 2026-12-13, done in M5)
+- Question: when to remove `hlavo/deep_model/` `build_modflow_grid.py`, `add_material_parameters.py`,
+  `grid_to_paraview.py`, `model_3d_cfg.py`, `coupled_runtime.py`, `run_model.py`, `run_workflow.sh`.
+  `hlavo/composed/model_3d.py` and `model_3d_api.py` still import `model_3d_cfg` / `coupled_runtime`.
+- Options: a) remove at the end of M5, once materials and the simulation build use `Geometry`;
+  b) keep until M7 or a later decision.
+- Choice: **a)**. Also ends the config split between `hlavo/composed/model_3d.py` and
+  `hlavo/deep_model/model_3d_cfg.py`. Keep the stored scenario outputs under
+  `hlavo/deep_model/runs/`.
+- Revisit if: a feature of the old code (plots, test configs in `deep_model/config`) is not ported yet.
+
 ## Milestones
 
 1. Implement super simple unit test for the composed/model_composed.py that just couple model 1D mock (KalmanMock) and model 3D mock, 

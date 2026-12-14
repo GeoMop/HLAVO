@@ -1,5 +1,65 @@
 # Status summary
 
+`2026-12-14`: `9d505d8` @ `codex/m5-materials` by `otto-severyn-tul (changes prepared by Claude agent)`
+
+## Goal
+Fix the pre-existing CI `Tests` failures (missing DVC data, missing S3 credentials) on the PR #48 branch.
+
+## Changes summary
+- Committed `9d505d8`, pushed (PR #48): [tests/conftest.py](/home/hlavo/workspace/tests/conftest.py) mock stores extended; [test_model_1d.py](/home/hlavo/workspace/tests/model_1d/test_model_1d.py) uses them; [test_well_data.py](/home/hlavo/workspace/tests/ingress/well_data/test_well_data.py) local store via `ZF_STORE_URL` + DVC skip; [wells_schema.yaml](/home/hlavo/workspace/hlavo/ingress/well_data/wells_schema.yaml) month step fixed; [test_qgis_reader.py](/home/hlavo/workspace/tests/deep_model/test_qgis_reader.py) and [test_process_one_meteo_raw.py](/home/hlavo/workspace/tests/ingress/scrapper/test_process_one_meteo_raw.py) skip without their data; PLAN.md, this entry.
+- Before the fix, well-data tests run with local secrets wrote to `s3://hlavo-release/wells.zarr` (schema overrides the `STORE_URL` kwarg).
+
+## Verified
+- `dev/hlavo run bash tests/run`: 33 passed, 8 skipped, 0 failed (local, DVC data and `.secrets_env` present).
+
+## Open items
+- CI (no DVC, no secrets) result on `9d505d8` to be checked.
+- `test_well_data.py` `__main__` block calls the tests without fixtures (was already broken).
+- Release store `s3://hlavo-release/wells.zarr` may have been overwritten by earlier local test runs; check its content.
+
+`2026-12-13`: `2fc36e2` @ `codex/m5-materials` by `otto-severyn-tul (changes prepared by Claude agent)`
+
+## Goal
+Milestone 5: materials xarray, MF6 simulation built from `Geometry` + materials for `Model3DAPI`, decisions D1-D4.
+
+## Changes summary
+- Committed on `codex/m5-materials` (from `main` `e7ee6a0`): `faf1c0a` docs/plan, `9612b20` D2 lens units ([geometry.py](/home/hlavo/workspace/hlavo/deep_model/geometry.py): `surface_names`, derived `material_names`), `64d9d46` [materials.py](/home/hlavo/workspace/hlavo/deep_model/materials.py), `19c3c78` [simulation_build.py](/home/hlavo/workspace/hlavo/deep_model/simulation_build.py) + [sites_1d.py](/home/hlavo/workspace/hlavo/composed/sites_1d.py) + D1 pressure / D3 recharge in [model_3d_api.py](/home/hlavo/workspace/hlavo/composed/model_3d_api.py), `9cf6fb3` [runs/composed_3D_only](/home/hlavo/workspace/runs/composed_3D_only/README.md) simulates with `Model3DAPI`, `2fc36e2` old deep-model code removed (D4).
+- Interface change: 3D backends take `model_1d_cfg`; model builders take `(sim, Sites1D, config, ComposedData)`; `Model3DAPI` requires `model_1d.sites` and `model_1d.bottom_depth`.
+- Geometry file format changed (`surface_name` coordinate): geometries built before M5 must be rebuilt.
+- Docs commit after `2fc36e2`: [MILESTONES.md](/home/hlavo/workspace/MILESTONES.md) M5 status, [PLAN.md](/home/hlavo/workspace/PLAN.md) AGENT log and QaR, this entry.
+
+## Verified
+- `dev/hlavo run python -m pytest tests/composed tests/deep_model`: 22 passed (docker).
+- `dev/hlavo run bash tests/run`: 31 passed, 7 skipped, 3 failed; the 3 failures (scraper test data missing, well_data `KeyError: 'molar'`) also fail without the M5 changes.
+- `hlavo build_model runs/composed_3D_only/config.yaml`: 14 units (lenses Q6, Q5, Q3, Q2, Q1).
+- `hlavo simulate runs/composed_3D_only/config.yaml`: exit 0 in ~25 s, 888229 active cells, pressure heads 0.72-1.07 m, all finite.
+
+## Open items
+- PR for `codex/m5-materials` not opened yet.
+- QaR 2026-12-13 "M5 follow-ups" in [PLAN.md](/home/hlavo/workspace/PLAN.md): Kalman configs lack `sites`/`bottom_depth`, `visualize_results.py` broken, `doc/design.md`/`doc/models.md` stale, Kalman ignores `pressure_at_bottom`, only top layer convertible.
+- Next: Milestone 6 (pumping wells).
+
+`2026-12-13`: `e7ee6a0` @ `main` by `otto-severyn-tul (changes prepared by Claude agent)`
+
+## Goal
+Checkpoint after M3 and M4 were merged into `main`; refresh the milestone status.
+
+## Changes summary
+- Committed (by jbrezmorf): PR #44 (M3, `Model3DAPI`) merged 2026-12-04; PR #47 (M4, `Geometry`) merged 2026-12-07 (`e7ee6a0`), with `076fe56` (`Geometry.material` docstring) and `f03a519` (`.gitignore` no longer ignores `hlavo/deep_model/GIS`, which is DVC-tracked).
+- Unstaged: [MILESTONES.md](/home/hlavo/workspace/MILESTONES.md) status block (M3, M4 merged; M5 next) and new section "Design decisions", [PLAN.md](/home/hlavo/workspace/PLAN.md) AGENT log, this entry.
+- Local checkout switched from `codex/m4-geometry` to `main`, fast-forwarded to `origin/main`.
+
+## Verified
+- `gh` review of PR #44 / #47: no new review comments after the merges; no issue activity since 2026-12-03.
+- CI `Tests` on `main`: 18 passed, 8 skipped, 5 failed, 1 error; only the known tests without data files or S3 credentials fail. `test_model_3d_api` passes, `test_geometry` 4 passed / 1 skipped.
+- No tests run locally for this checkpoint (docs only).
+
+## Open items
+- Decisions for M5 taken 2026-12-13, recorded in [MILESTONES.md](/home/hlavo/workspace/MILESTONES.md) "Design decisions" D1-D4; not implemented yet (code still sends `water_table - top`, `Q*_top` units, NODELIST recharge mapping, old deep-model code present).
+- PR #44 review threads were never answered (drafted replies not posted).
+- Nit in `076fe56`: "Build from ..." should read "Built from ..." in `Geometry.material` docstring.
+- Next: Milestone 5 (materials xarray, simulation build for `Model3DAPI`).
+
 `2026-12-04`: `94fb0c8` @ `codex/m3-modflowapi` by `otto-severyn-tul (changes prepared by Claude agent)`
 
 ## Goal

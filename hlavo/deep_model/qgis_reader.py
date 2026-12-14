@@ -9,7 +9,6 @@ from functools import cached_property
 import attrs
 import numpy as np
 
-import hlavo.deep_model.model_3d_cfg as cfg3d
 import hlavo.misc.config as cfg
 
 LOG = logging.getLogger(__name__)
@@ -254,9 +253,6 @@ class GeometryConfig:
         if direct.exists():
             return direct
         raise FileNotFoundError(f"Can not resolve a path relative to the main config: {self.qgis_project_path}")
-
-    def resolve_grid_output_path(self, workspace: Path) -> Path:
-        return workspace / cfg3d.GRID_MATERIALS_FILENAME
 
 
 @attrs.define(frozen=True)

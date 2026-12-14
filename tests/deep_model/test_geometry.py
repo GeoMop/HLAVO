@@ -38,8 +38,35 @@ def _synthetic() -> Geometry:
         boundary=ring,
         active_columns=active,
         surfaces=np.stack([base_a, base_b, relief]),
-        material_names=("A", "B", "relief"),
+        surface_names=("A", "B", "relief"),
     )
+
+
+def test_lens_units():
+    """`L_base`/`L_top` bound the lens unit `L`; above `L_top` the unit below the lens (`A`) continues
+    (decision D2). Column 1 has no `L_base`: no lens there, `A` up to the relief."""
+    surfaces = np.array([
+        [[0.0, 0.0]],          # A
+        [[10.0, np.nan]],      # L_base
+        [[20.0, 20.0]],        # L_top
+        [[40.0, 40.0]],        # relief
+    ])
+    x0, y0 = XY_MIN
+    geometry = Geometry.from_surfaces(
+        jtsk_origin=JTSK_ORIGIN,
+        xy_min=XY_MIN,
+        step=np.array([40.0, 40.0, 5.0]),
+        boundary=np.array([[x0, y0], [x0 + 80, y0], [x0 + 80, y0 + 40], [x0, y0]]),
+        active_columns=np.ones((1, 2), dtype=bool),
+        surfaces=surfaces,
+        surface_names=("A", "L_base", "L_top", "relief"),
+    )
+    assert geometry.material_names == ("A", "L", "relief")
+    np.testing.assert_array_equal(geometry.material[:, 0, 0], [0, 0, 0, 0, 1, 1, 0, 0])
+    np.testing.assert_array_equal(geometry.material[:, 0, 1], [0] * 8)
+    loaded = Geometry.from_dataset(geometry.to_dataset())
+    assert loaded.surface_names == geometry.surface_names
+    assert loaded.material_names == ("A", "L", "relief")
 
 
 def test_material_assignment():

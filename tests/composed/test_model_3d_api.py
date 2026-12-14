@@ -12,6 +12,8 @@ from hlavo.composed.model_3d_api import default_libmf6
 
 N_DAYS = 10
 RECHARGE = {0: 0.01, 1: 0.0}  # m/day from the constant 1D models
+BOTTOM_DEPTH = 2.0  # m, the 1D model bottom below the model top (0 m)
+INITIAL_PRESSURE = -60.0 + BOTTOM_DEPTH  # pressure head at the 1D bottom for the water table at -60 m
 
 
 def _write_config(tmp_path: Path) -> Path:
@@ -33,6 +35,7 @@ def _write_config(tmp_path: Path) -> Path:
         "model_1d": {
             "model_1d_class_name": "Model1DConstantWeather",
             "site_ids": [0, 1],
+            "bottom_depth": BOTTOM_DEPTH,
             "sites": [
                 {"longitude": 14.88, "latitude": 50.86, "velocity": RECHARGE[0]},
                 {"longitude": 14.90, "latitude": 50.88, "velocity": RECHARGE[1]},
@@ -67,8 +70,9 @@ def test_model_3d_api_couples_modflow_with_1d_models(tmp_path, dask_client):
 
     # Recharged west half rises steadily above the initial -60 m; the unrecharged
     # east half (next to the -60 m constant head) stays close to it and below site 0.
+    # Pressure heads at the 1D bottom: water table - (top - BOTTOM_DEPTH), top = 0 m.
     assert np.all(np.diff(heads[0]) > 0), heads[0]
-    assert heads[0][-1] > -60.0 + 0.1, heads[0]
-    assert heads[0][-1] < -60.0 + N_DAYS * RECHARGE[0] / 0.1, heads[0]  # no more than storage allows
-    assert np.all(heads[1] >= -60.0 - 1e-6), heads[1]
+    assert heads[0][-1] > INITIAL_PRESSURE + 0.1, heads[0]
+    assert heads[0][-1] < INITIAL_PRESSURE + N_DAYS * RECHARGE[0] / 0.1, heads[0]  # no more than storage allows
+    assert np.all(heads[1] >= INITIAL_PRESSURE - 1e-6), heads[1]
     assert np.all(heads[1] < heads[0]), (heads[0], heads[1])

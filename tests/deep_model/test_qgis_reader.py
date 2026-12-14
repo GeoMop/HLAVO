@@ -12,10 +12,12 @@ if str(TESTS_ROOT) not in sys.path:
 
 GIS_DIR = TESTS_ROOT.parent / "hlavo" / "deep_model" / "GIS"
 QGIS_PROJECT_PATH = GIS_DIR / "uhelna_all.qgs"
+# The project file is in git, its rasters are tracked by DVC (`dvc pull`), absent in CI.
+DEM_PATH = GIS_DIR / "geology_model_used" / "DEM_Turow_10m_resample.tif"
 
 pytestmark = pytest.mark.skipif(
-    not QGIS_PROJECT_PATH.exists(),
-    reason=f"QGIS project test data not available: {QGIS_PROJECT_PATH}",
+    not (QGIS_PROJECT_PATH.exists() and DEM_PATH.exists()),
+    reason=f"QGIS project test data not available (DVC not pulled?): {QGIS_PROJECT_PATH}, {DEM_PATH}",
 )
 
 import numpy as np
